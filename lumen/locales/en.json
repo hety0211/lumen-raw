@@ -860,7 +860,7 @@
  "浅色": "Light",
  "语言设置已保存，下次启动时生效。": "Language saved; it takes effect at the next start.",
  "RAW 支持": "RAW Support",
- "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。": "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF (including X-Trans)\nPanasonic RW2 / RAW\nDNG\n\nSupported camera models and compression depend on the built-in LibRaw.",
+ "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nOlympus / OM System ORF\nPentax PEF，Samsung SRW，Leica RWL / DNG\nHasselblad 3FR / FFF，Phase One IIQ，Leaf MOS，Mamiya MEF\nEpson ERF，Minolta MRW，Kodak DCR / KDC\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。": "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF (including X-Trans)\nPanasonic RW2 / RAW\nOlympus / OM System ORF\nPentax PEF, Samsung SRW, Leica RWL / DNG\nHasselblad 3FR / FFF, Phase One IIQ, Leaf MOS, Mamiya MEF\nEpson ERF, Minolta MRW, Kodak DCR / KDC\nDNG\n\nSupported camera models and compression depend on the built-in LibRaw.",
  "无法保存外观设置：": "Could not save the appearance setting: ",
  "无法保存语言设置：": "Cannot save the language setting: ",
  "下方渐变": "Bottom gradient",

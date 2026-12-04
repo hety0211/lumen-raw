@@ -42,14 +42,40 @@ def libraw_preview(raw):
     if thumb.format == rawpy.ThumbFormat.JPEG:
         try:
             with Image.open(io.BytesIO(thumb.data)) as image:
-                if image.getexif().get(0x0112, 1) != 1:
+                turn = image.getexif().get(0x0112, 1)
+                if turn != 1 and not (turn in SIDEWAYS and already_upright(image.size, upright_size(raw))):
                     return np.asarray(ImageOps.exif_transpose(image).convert('RGB'))
-                return orient(np.asarray(image.convert('RGB')), raw.sizes.flip)
+                return orient(np.asarray(image.convert('RGB')), thumb_flip(raw, image.size))
         except Exception:
             return None
     data = np.asarray(thumb.data)
-    return orient(data[..., :3], raw.sizes.flip) if data.ndim == 3 else None
+    return orient(data[..., :3], thumb_flip(raw, data.shape[1::-1])) if data.ndim == 3 else None
 
+
+def upright_size(raw):
+    """(width, height) of the RAW's picture once LibRaw has turned it upright."""
+    width, height = raw.sizes.width, raw.sizes.height
+    return (height, width) if raw.sizes.flip in (5, 6) else (width, height)
+
+
+def already_upright(size, upright):
+    """Whether a preview of ``size`` already has the upright picture's orientation (landscape or
+    portrait); square pictures say nothing."""
+    return (upright is not None and size[0] != size[1] and upright[0] != upright[1]
+            and (size[0] > size[1]) == (upright[0] > upright[1]))
+
+
+def thumb_flip(raw, size):
+    """LibRaw's ``sizes.flip`` for the RAW's embedded preview of ``size`` (width, height): 0 when
+    the RAW turns its picture sideways but the preview is stored upright already (Phase One IIQ,
+    Leaf MOS, 2.3.3)."""
+    flip = raw.sizes.flip
+    return 0 if flip in (5, 6) and already_upright(size, upright_size(raw)) else flip
+
+
+#: EXIF orientations that turn the picture by 90°.  Leaf MOS previews are stored upright yet
+#: tagged with the RAW's orientation (2.3.3), so these are ignored when the shape already fits.
+SIDEWAYS = {5, 6, 7, 8}
 
 #: EXIF Orientation → LibRaw ``sizes.flip``.
 EXIF_FLIP = {1: 0, 3: 3, 6: 6, 8: 5}
@@ -300,13 +326,16 @@ def _srgb(image):
     return image
 
 
-def jpeg_view(data, long_edge=VIEW_EDGE, flip=0):
-    """Upright sRGB uint8 array of JPEG bytes (an embedded preview), at most ``long_edge``."""
+def jpeg_view(data, long_edge=VIEW_EDGE, flip=0, upright=None):
+    """Upright sRGB uint8 array of JPEG bytes (an embedded preview), at most ``long_edge``.
+    ``upright``: (width, height) of the upright RAW, to ignore a 90° EXIF turn of a preview that
+    is upright already (2.3.3)."""
     with Image.open(io.BytesIO(data)) as image:
         _draft(image, long_edge)
-        oriented = image.getexif().get(0x0112, 1) != 1
-        upright = ImageOps.exif_transpose(image) if oriented else image
-        array = np.asarray(_fit(upright.convert('RGB'), long_edge))
+        turn = image.getexif().get(0x0112, 1)
+        oriented = turn != 1 and not (turn in SIDEWAYS and already_upright(image.size, upright))
+        picture = ImageOps.exif_transpose(image) if oriented else image
+        array = np.asarray(_fit(picture.convert('RGB'), long_edge))
     return array if oriented else orient(array, flip)
 
 
@@ -341,13 +370,15 @@ def embedded_view(path, long_edge=VIEW_EDGE):
             try:
                 with Image.open(io.BytesIO(thumb.data)) as probe:
                     size = probe.size
-                return jpeg_view(thumb.data, long_edge, flip), size[0] * size[1] >= .5 * pixels
+                return (jpeg_view(thumb.data, long_edge, thumb_flip(raw, size), upright_size(raw)),
+                        size[0] * size[1] >= .5 * pixels)
             except Exception:
                 log.info('embedded JPEG of %s unreadable', path, exc_info=True)
                 return None
         if thumb is not None and np.asarray(thumb.data).ndim == 3:
             data = np.asarray(thumb.data)[..., :3]
-            array = orient(np.asarray(_fit(Image.fromarray(np.ascontiguousarray(data)), long_edge)), flip)
+            array = orient(np.asarray(_fit(Image.fromarray(np.ascontiguousarray(data)), long_edge)),
+                           thumb_flip(raw, data.shape[1::-1]))
             return array, data.shape[0] * data.shape[1] >= .5 * pixels
     hevc = hevc_preview(path)
     if hevc is not None:

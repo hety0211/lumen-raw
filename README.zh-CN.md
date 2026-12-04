@@ -6,7 +6,7 @@
 
 LUMEN RAW 是面向风光与旅行摄影的本地桌面编辑器，支持 Windows、Apple 芯片 Mac 和 x86_64 Linux（源码运行），无需账号。界面有简体中文、繁體中文、English、日本語、한국어、Deutsch、Français、Español、Русский 九种语言。导入、选片、调色、镜头校正、AI 移除 / 降噪 / 超分 / 蒙版、导出和延时视频全部在本机离线完成；只有你主动使用云端大模型修图时才会联网发送指令和参数，使用语音指令时会下载一次语音识别模型；2.1.1 起启动时会检查一次新版本，可以关闭。
 
-当前版本：**2.3.2**（Windows，2026-11-21；macOS 为 2.3.0，2026-11-05）。Linux 从源码运行或自行构建（2.1.1 起加入 Linux 移植）。
+当前版本：**2.3.3**（Windows 与 macOS，2026-12-04）。Linux 从源码运行或自行构建（2.1.1 起加入 Linux 移植）。
 
 ![LUMEN RAW 2.0.0「图库」页：左侧为文件夹树、智能相册与关键词，中间的缩略图网格显示星级、留用旗标、色标和被排除的照片，右侧为所选照片的拍摄信息、清晰度、评级与关键词](docs/screenshots/library-grid.png)
 
@@ -16,11 +16,11 @@ LUMEN RAW 是面向风光与旅行摄影的本地桌面编辑器，支持 Window
 
 | 系统 | 下载 | 要求 |
 |---|---|---|
-| Windows | [`LumenRAW-2.3.2-Setup.exe`（完整安装包，606 MB）、`LumenRAW-2.3.2-Update.exe`（升级包，143 MB）或 `LumenRAW-2.3.2-Windows.zip`（便携版，673 MB）](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.2) | Windows 10 22H2 / Windows 11，x64 |
-| macOS | [`LumenRAW-2.3.0-macOS-arm64.dmg`（663 MB）](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.0-macos) | Apple 芯片（M1 及更新），macOS 15 Sequoia 或更新 |
+| Windows | [`LumenRAW-2.3.3-Setup.exe`（完整安装包，606 MB）、`LumenRAW-2.3.3-Update.exe`（升级包，143 MB）或 `LumenRAW-2.3.3-Windows.zip`（便携版，673 MB）](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.3) | Windows 10 22H2 / Windows 11，x64 |
+| macOS | [`LumenRAW-2.3.3-macOS-arm64.dmg`（663 MB）](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.3-macos) | Apple 芯片（M1 及更新），macOS 15 Sequoia 或更新 |
 | Linux | 没有预编译下载：从源码运行（见[下方](#从源码运行)）；`tools/build_linux.sh --sample 照片.DNG` 可生成便携的 `LumenRAW-<版本>-Linux-x86_64.tar.gz` | x86_64、Python 3.12；可选 NVIDIA 显卡（CUDA 13 驱动） |
 
-Windows 版为 2.3.2：索尼 A7 V（ILCE-7M5）的 RAW 按正确的分辨率和比例打开（A1 II、RX1R III 的无损压缩 RAW 同样修复），A7 V 的有损压缩 RAW 改用内嵌的全尺寸 JPEG 打开。2.3.1：显影界面按相机预览匹配色彩鲜艳程度（之前比选片界面和 Lightroom 偏淡），AI 超分、去杂色的副本能识别镜头，AI 助手（MCP）的编辑重新连接后不再丢失（[issue #13](https://github.com/hety0211/lumen-raw/issues/13)），并可以裁切、拉直、按位置画蒙版（[#14](https://github.com/hety0211/lumen-raw/issues/14)、[#15](https://github.com/hety0211/lumen-raw/issues/15)）。Mac 版为 2.3.0。2.3.0 新增「人像」面板，裁切改为照片上的工具并加入自动水平，每一步编辑都有名称的历史列表，新的「自动」，导出时内存用量约减半；Mac 版修复了菜单栏和 ⌘ 快捷键（[issue #11](https://github.com/hety0211/lumen-raw/issues/11)）。2.1.2 在水印面板加入拍摄位置（离线地图选点、写入 XMP、边框图钉），检查更新在 GitHub 连不上时改用镜像，查明并修复图库数据库损坏的根本原因，尼康“高效率”NEF 与内嵌 ICC 配置文件的照片按原色彩空间读入。2.1.1 带来了软件内更新、AI 模型与程序分开存放、清晰度与闭眼分开分析、DeepSeek Harness 接入和小米 MiMo。Mac 版发现新版本时打开下载页面。2.1.1 起可在 x86_64 Linux 上从源码运行，NVIDIA 显卡使用原生 CUDA 内核（社区贡献，见下方 Linux 说明）。2.3.0 的工程升为格式 9（裁切翻转、人脸）：2.3.0 能打开所有旧工程，2.1.2 及更早版本打不开 2.3.0 保存的工程。2.1.1 和 2.1.2 的工程格式不变（仍为 8），与 2.1.0 互相打开。2.1.0 的工程（`.lumen`）和选片集（`.lumenalbum`）升为格式 8（用于保存 AI 移除与新蒙版）：2.1.0 能打开所有旧工程，2.0.1 及更早版本打不开 2.1.0 保存的工程。下载页附有 SHA-256 校验值。安装包都没有商业代码签名。
+2.3.3（Windows 与 macOS）新增 12 种 RAW 格式：宾得 PEF、三星 SRW、徕卡 RWL、哈苏 3FR / FFF、飞思 IIQ、Leaf MOS、玛米亚 MEF、爱普生 ERF、美能达 MRW、柯达 DCR / KDC，单色传感器可以打开，飞思、Leaf 的预览方向正确；Mac 版同时带上 2.3.1 和 2.3.2 的改动。2.3.2：索尼 A7 V（ILCE-7M5）的 RAW 按正确的分辨率和比例打开（A1 II、RX1R III 的无损压缩 RAW 同样修复），A7 V 的有损压缩 RAW 改用内嵌的全尺寸 JPEG 打开。2.3.1：显影界面按相机预览匹配色彩鲜艳程度（之前比选片界面和 Lightroom 偏淡），AI 超分、去杂色的副本能识别镜头，AI 助手（MCP）的编辑重新连接后不再丢失（[issue #13](https://github.com/hety0211/lumen-raw/issues/13)），并可以裁切、拉直、按位置画蒙版（[#14](https://github.com/hety0211/lumen-raw/issues/14)、[#15](https://github.com/hety0211/lumen-raw/issues/15)）。2.3.0 新增「人像」面板，裁切改为照片上的工具并加入自动水平，每一步编辑都有名称的历史列表，新的「自动」，导出时内存用量约减半；Mac 版修复了菜单栏和 ⌘ 快捷键（[issue #11](https://github.com/hety0211/lumen-raw/issues/11)）。2.1.2 在水印面板加入拍摄位置（离线地图选点、写入 XMP、边框图钉），检查更新在 GitHub 连不上时改用镜像，查明并修复图库数据库损坏的根本原因，尼康“高效率”NEF 与内嵌 ICC 配置文件的照片按原色彩空间读入。2.1.1 带来了软件内更新、AI 模型与程序分开存放、清晰度与闭眼分开分析、DeepSeek Harness 接入和小米 MiMo。Mac 版发现新版本时打开下载页面。2.1.1 起可在 x86_64 Linux 上从源码运行，NVIDIA 显卡使用原生 CUDA 内核（社区贡献，见下方 Linux 说明）。2.3.0 的工程升为格式 9（裁切翻转、人脸）：2.3.0 能打开所有旧工程，2.1.2 及更早版本打不开 2.3.0 保存的工程。2.1.1 和 2.1.2 的工程格式不变（仍为 8），与 2.1.0 互相打开。2.1.0 的工程（`.lumen`）和选片集（`.lumenalbum`）升为格式 8（用于保存 AI 移除与新蒙版）：2.1.0 能打开所有旧工程，2.0.1 及更早版本打不开 2.1.0 保存的工程。下载页附有 SHA-256 校验值。安装包都没有商业代码签名。
 
 **国内镜像站：[lumenraw.com](https://lumenraw.com/download/)**
 
@@ -87,7 +87,7 @@ GitHub 打不开或下载很慢时，可以从镜像站下载：文件每小时�
 - **镜头校正（1.5.1）：** 按 EXIF 自动识别镜头，用开源 lensfun 数据库校正畸变、暗角和横向色差（边缘紫边／绿边）。见下方[镜头校正](#镜头校正)。
 - **九种界面语言（1.5.1）：** 顶部菜单「语言 / Language」随时切换，安装程序也提供同样的九种语言。
 - **一句话修图（1.5）：** 输入或说出想要的效果，你选择的本地或云端大模型返回参数，LUMEN RAW 直接应用，一步即可撤销。见下方[自然语言修图](#自然语言修图)。
-- **多品牌 RAW：** Sony ARW / SR2 / SRF，Canon CRW / CR2 / CR3，Nikon NEF / NRW，Fujifilm RAF（含 X-Trans），Panasonic RW2，DNG，以及内置 LibRaw 支持的其他格式；也能打开 JPEG / PNG / TIFF。LibRaw 无法解码的尼康“高效率” NEF 改用文件内嵌的全尺寸 JPEG 打开（2.1.2 起按相机设置的 sRGB / Adobe RGB 解码）；照片内嵌的 ICC 配置文件（Display P3、Adobe RGB 等）和相机 EXIF 标明的 Adobe RGB 都按原色彩空间读入，不裁切广色域；内置 LibRaw 尚未收录的尼康 Z50 II、Z5 II，无损 NEF 的色彩矩阵由 LUMEN RAW 补上。
+- **多品牌 RAW：** Sony ARW / SR2 / SRF，Canon CRW / CR2 / CR3，Nikon NEF / NRW，Fujifilm RAF（含 X-Trans），Panasonic RW2，Olympus / OM System ORF，Pentax PEF，Samsung SRW，Leica RWL，Hasselblad 3FR / FFF，Phase One IIQ，Leaf MOS，Mamiya MEF，Epson ERF，Minolta MRW，Kodak DCR / KDC（2.3.3 新增，也支持单色传感器），DNG；也能打开 JPEG / PNG / TIFF。LibRaw 无法解码的尼康“高效率” NEF 改用文件内嵌的全尺寸 JPEG 打开（2.1.2 起按相机设置的 sRGB / Adobe RGB 解码）；照片内嵌的 ICC 配置文件（Display P3、Adobe RGB 等）和相机 EXIF 标明的 Adobe RGB 都按原色彩空间读入，不裁切广色域；内置 LibRaw 尚未收录的尼康 Z50 II、Z5 II，无损 NEF 的色彩矩阵由 LUMEN RAW 补上。
 - **非破坏性显影：** 曝光、对比度、亮部 / 暗部 / 白色 / 黑色，可在任意位置拖动的曝光曲线，白平衡（读取相机记录色温，带吸管），八色 HSL，RGB 与单通道曲线，三段色彩分级，黑白，暗角与颗粒。另有 12 个内置风格预设（可调强度、可导入导出），可导入 Lightroom 预设和 LUT，以及自动调整、快照和撤销 / 重做。
 - **细节与修复：** 去薄雾、清晰度、纹理、锐化、明度 / 彩色降噪；污点修复、仿制图章和 AI 移除。
 - **蒙版：** 画笔、线性渐变、径向、亮度范围、相似颜色点选，本地 AI 识别的天空、人物、主体、背景、近景、水面、植被、山体、建筑、地面，以及单击点选的物体。可反选、羽化、调不透明度、用画笔补画或擦除，每张照片最多 32 个。

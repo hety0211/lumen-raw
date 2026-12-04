@@ -31,8 +31,13 @@ from .i18n import tr
 
 log = logging.getLogger(__name__)
 
-RAW_EXTENSIONS = {'.arw', '.sr2', '.srf', '.dng', '.nef', '.nrw', '.crw', '.cr2', '.cr3', '.raf', '.rw2', '.raw', '.orf'}
-RAW_FILTER = 'Sony (*.arw *.sr2 *.srf);;Canon (*.crw *.cr2 *.cr3);;Nikon (*.nef *.nrw);;Fujifilm (*.raf);;Panasonic (*.rw2 *.raw);;DNG (*.dng)'
+RAW_EXTENSIONS = {'.arw', '.sr2', '.srf', '.dng', '.nef', '.nrw', '.crw', '.cr2', '.cr3', '.raf', '.rw2', '.raw', '.orf',
+                  # 2.3.3: other formats the built-in LibRaw decodes, checked on raw.pixls.us samples
+                  '.pef', '.srw', '.rwl', '.3fr', '.fff', '.iiq', '.mos', '.mef', '.erf', '.mrw', '.dcr', '.kdc'}
+RAW_FILTER = ('Sony (*.arw *.sr2 *.srf);;Canon (*.crw *.cr2 *.cr3);;Nikon (*.nef *.nrw);;Fujifilm (*.raf);;'
+              'Panasonic (*.rw2 *.raw);;Olympus / OM System (*.orf);;Pentax (*.pef);;Samsung (*.srw);;Leica (*.rwl *.dng);;'
+              'Hasselblad (*.3fr *.fff);;Phase One / Leaf / Mamiya (*.iiq *.mos *.mef);;'
+              'Epson / Minolta / Kodak (*.erf *.mrw *.dcr *.kdc);;DNG (*.dng)')
 PHOTO_FILTER = tr('图片与工程 (') + ' '.join('*'+x for x in sorted(RAW_EXTENSIONS)) + ' *.jpg *.jpeg *.png *.tif *.tiff *.lumen *.lumenalbum);;' + RAW_FILTER + tr(';;所有文件 (*)')
 MAX_EXPORT_PIXELS = large_image.MAX_PIXELS
 Image.MAX_IMAGE_PIXELS = MAX_EXPORT_PIXELS
@@ -182,7 +187,10 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
             info['camera_model'] = tags.get('Model', '')
             matrix = camera_matrix(raw, info['camera_model'])
             info['white_balance'] = white_balance.from_metadata(tags, white_balance.estimate(raw, matrix))
-            conversion = matrix if matrix is not None else xyz_to_camera(raw)
+            # 2.3.3: a monochrome sensor (Pentax K-3 III Monochrome, Leica Monochrom) has one colour,
+            # no white balance (its as-shot gains are 0 for that channel) and nothing to convert.
+            mono = raw.num_colors == 1
+            conversion = None if mono else matrix if matrix is not None else xyz_to_camera(raw)
             info['photo'] = photo_metadata.from_tags(tags)
             info['wb_warning'] = warning
             info['camera_wb_gains'] = list(raw.camera_whitebalance)
@@ -190,12 +198,17 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
             # 1.6.0: white-balanced camera RGB from LibRaw, converted here in float (LibRaw's own
             # conversion writes 16-bit integers and clips colours outside sRGB).
             # Bodies without any colour matrix keep LibRaw's own output, as before.
-            rgb = raw.postprocess(use_camera_wb=True, no_auto_bright=True, output_bps=16, gamma=(1, 1),
+            balance = dict(user_wb=[1, 1, 1, 1]) if mono else dict(use_camera_wb=True)
+            rgb = raw.postprocess(no_auto_bright=True, output_bps=16, gamma=(1, 1),
                                   output_color=rawpy.ColorSpace.sRGB if conversion is None else rawpy.ColorSpace.raw,
                                   half_size=bool(preview_limit), user_flip=None,
-                                  highlight_mode=rawpy.HighlightMode.Blend)
+                                  highlight_mode=rawpy.HighlightMode.Blend, **balance)
+            if mono:
+                # LibRaw returns one channel at full size (no half-size for a sensor without a mosaic).
+                rgb = resize_limit(rgb[..., 0], preview_limit) if preview_limit else rgb[..., 0]
+                rgb = np.repeat(rgb[..., None], 3, axis=2)
             # 2.3.2: the picture without LibRaw's tile padding (a view; astype copies only the picture).
-            rgb = crop_picture(rgb, area, flip, 2 if preview_limit else 1).astype(np.float32)
+            rgb = crop_picture(rgb, area, flip, 2 if preview_limit and not mono else 1).astype(np.float32)
             rgb /= 65535  # in place: a 61 MP frame would otherwise briefly need a second 700 MB copy
             if conversion is not None:
                 camera_to_srgb(rgb, conversion, clip)

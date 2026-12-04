@@ -1,5 +1,16 @@
 # LUMEN RAW 验证记录
 
+## 2.3.3 验证 · 2026-12-04（2026-12-04 发布）
+
+Windows：同一台主机（AMD Ryzen 7 9800X3D，AMD Radeon RX 9070 XT，DirectML）。macOS：Apple M1 Pro。
+
+- **新格式：** raw.pixls.us 上 12 种格式、48 个文件（每种最多 4 台机身）：PEF、SRW、RWL、3FR、FFF、IIQ、MOS、MEF、ERF、MRW、DCR、KDC。逐一检查显影、相机预览和方向（对照图目检）。Sigma X3F 能解码但颜色明显不对，GoPro GPR、ARRI 内置 LibRaw 0.22.1 无法解码，都没有加入。
+- **发现并修复：** 宾得 K-3 Mark III Monochrome（单色传感器）打开时色彩转换报错、相机白平衡系数为 0；现在按灰度线性读入，全尺寸 6224 × 4160。飞思 IIQ 的预览本来就是正的（LibRaw 方向为 6），Leaf MOS 的 JPEG 预览还带着错误的 EXIF 方向 6，选片和图库显示成横躺；修复后 73 个样片的预览方向都与照片一致。
+- **未修：** 没有色彩矩阵数据的机身（Leaf AFi-II 12、三星 GX-1L、柯达 DC120、飞思 NIR）保持相机 RGB，颜色偏灰；徕卡 C-Lux 的 RWL 有未校正的暗角和畸变（与松下 RW2 相同）。
+- **自动检查：** `tests/test_v233.py` 19 项通过；完整回归（打包用的环境，构建脚本内运行）Windows **765 项通过、13 项跳过**；Mac **751 项通过、27 项跳过**（带 A7 V 与新格式样片）。
+- **打包：** Windows `LumenRAW-2.3.3-Setup.exe` 605,789,891 字节，`LumenRAW-2.3.3-Update.exe` 143,300,443 字节，`LumenRAW-2.3.3-Windows.zip` 673,193,600 字节；冻结版、便携版、安装版、升级包的冒烟测试与解包核对通过，`lumen-update.json.sig` 已签名。冻结的 `lumen-cli.exe` 渲染单色 PEF、飞思 P25 IIQ、Leaf Aptus 75 MOS、KDC、RWL 正确。Mac `LumenRAW-2.3.3-macOS-arm64.dmg` 662,582,332 字节，挂载后签名有效、冒烟测试通过；打包后的命令行渲染单色 PEF、P25 IIQ、Aptus 75 MOS、X2D 3FR、NX3300 SRW 正确，A7 V 无损 RAW 为 7008 × 4672（2.3.2 的修复进入 Mac 版）。
+- **未覆盖：** 用户自己的这些品牌的文件（只用了公开样片）；在编辑器窗口中手动打开；真实安装或升级测试；Linux 未构建。
+
 ## 2.3.2 验证 · 2026-11-21（2026-11-21 发布）
 
 同一台 Windows 主机（AMD Ryzen 7 9800X3D，AMD Radeon RX 9070 XT，DirectML）。

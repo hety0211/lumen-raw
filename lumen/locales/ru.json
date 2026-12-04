@@ -860,7 +860,7 @@
  "浅色": "Светлое",
  "语言设置已保存，下次启动时生效。": "Язык сохранён; он вступит в силу при следующем запуске.",
  "RAW 支持": "Поддержка RAW",
- "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。": "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF (включая X-Trans)\nPanasonic RW2 / RAW\nDNG\n\nПоддерживаемые модели камер и типы сжатия определяются встроенным LibRaw.",
+ "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nOlympus / OM System ORF\nPentax PEF，Samsung SRW，Leica RWL / DNG\nHasselblad 3FR / FFF，Phase One IIQ，Leaf MOS，Mamiya MEF\nEpson ERF，Minolta MRW，Kodak DCR / KDC\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。": "Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF (включая X-Trans)\nPanasonic RW2 / RAW\nOlympus / OM System ORF\nPentax PEF, Samsung SRW, Leica RWL / DNG\nHasselblad 3FR / FFF, Phase One IIQ, Leaf MOS, Mamiya MEF\nEpson ERF, Minolta MRW, Kodak DCR / KDC\nDNG\n\nПоддерживаемые модели камер и типы сжатия определяются встроенным LibRaw.",
  "无法保存外观设置：": "Не удалось сохранить настройку оформления: ",
  "无法保存语言设置：": "Не удаётся сохранить настройку языка: ",
  "下方渐变": "Градиент снизу",

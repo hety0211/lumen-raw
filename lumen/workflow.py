@@ -40,7 +40,7 @@ class WorkflowMixin:
         helpmenu.addSeparator()
         helpmenu.addAction(tr('AI 助手接入（MCP）…'),self.open_agent_dialog)
         helpmenu.addAction(tr('命令面板…')+'\t'+host.keys('Ctrl+K'),self.open_palette)
-        helpmenu.addAction(tr('支持的 RAW 格式'),lambda:QMessageBox.information(self,tr('RAW 支持'),tr('Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。')))
+        helpmenu.addAction(tr('支持的 RAW 格式'),lambda:QMessageBox.information(self,tr('RAW 支持'),tr('Sony ARW / SR2 / SRF\nCanon CRW / CR2 / CR3\nNikon NEF / NRW\nFujifilm RAF（含 X-Trans）\nPanasonic RW2 / RAW\nOlympus / OM System ORF\nPentax PEF，Samsung SRW，Leica RWL / DNG\nHasselblad 3FR / FFF，Phase One IIQ，Leaf MOS，Mamiya MEF\nEpson ERF，Minolta MRW，Kodak DCR / KDC\nDNG\n\n具体机型和压缩方式以内置 LibRaw 支持为准。')))
 
     def build_appearance_menu(self,view):
         """1.8.0: dark or light interface, or as the operating system is set; applies at once."""
