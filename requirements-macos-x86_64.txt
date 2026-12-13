@@ -21,7 +21,8 @@ PySide6-Addons==6.11.2
 shiboken6==6.11.2
 tifffile==2026.9.20
 # 2.0.0: time-lapse videos (PyAV; VideoToolbox encoders on macOS).
-av==19.0.1
+# 19.0.1 is yanked (double free when decoding audio with custom channel layouts); 19.0.2 fixes it.
+av==19.0.2
 # 1.23.2: last ONNX Runtime with a macOS x86_64 wheel (Core ML EP included).
 onnxruntime==1.23.2
 flatbuffers==25.12.19
