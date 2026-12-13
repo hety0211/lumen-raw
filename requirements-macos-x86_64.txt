@@ -1,0 +1,35 @@
+# macOS Intel (x86_64) build and source environment, Python 3.12 (2.3.3).
+# This file exists because two arm64-only dependencies keep the official macOS build
+# on Apple silicon:
+#   - onnxruntime: 1.30.0 publishes only macOS arm64 wheels.  1.23.2 is the last
+#     release with a macOS x86_64 wheel, and it still ships the Core ML execution
+#     provider (checked in the wheel).
+#   - rawpy: 0.26.0 and newer publish only macOS arm64 wheels.  0.27.1 has an sdist
+#     that bundles LibRaw and builds with CMake, so pip compiles it here and the
+#     2.3.3 RAW formats / monochrome support stay intact.  Requires CMake and the
+#     Xcode command line tools: `xcode-select --install` (CMake is a build
+#     requirement of rawpy's pyproject.toml, so pip installs it in the build env).
+# Everything else publishes x86_64 or universal2 wheels (PySide6, shiboken6,
+# PyObjC, PyInstaller are universal2; numpy, Pillow, OpenCV, PyAV have x86_64).
+numpy==2.5.3
+opencv-python-headless==5.0.0.93
+pillow==12.3.0
+rawpy==0.27.1
+PySide6-Essentials==6.11.2
+# 1.5.0: Qt Multimedia (microphone input for offline speech) ships in the Addons wheel.
+PySide6-Addons==6.11.2
+shiboken6==6.11.2
+tifffile==2026.9.20
+# 2.0.0: time-lapse videos (PyAV; VideoToolbox encoders on macOS).
+av==19.0.1
+# 1.23.2: last ONNX Runtime with a macOS x86_64 wheel (Core ML EP included).
+onnxruntime==1.23.2
+flatbuffers==25.12.19
+pyobjc-core==12.2.2
+pyobjc-framework-Cocoa==12.2.2
+pyobjc-framework-Metal==12.2.2
+# Build and test tools (not bundled into the app).
+pytest==9.1.1
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.7
+dmgbuild==1.6.7

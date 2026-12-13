@@ -1,7 +1,10 @@
-# macOS Apple silicon build (1.3.1): ONNX Runtime with Core ML, PyObjC Metal and the
-# pure-Perl ExifTool.  Produces "dist/LUMEN RAW.app"; run it through tools/build_macos.sh,
-# which draws build/macos/LumenRAW.icns first and signs the bundle afterwards.
+# macOS build (1.3.1): ONNX Runtime with Core ML, PyObjC Metal and the pure-Perl
+# ExifTool.  Apple silicon by default; an Intel (x86_64) build sets LUMEN_MACOS_ARCH
+# (tools/build_macos.sh does this from uname -m).  Produces "dist/LUMEN RAW.app";
+# run it through tools/build_macos.sh, which draws build/macos/LumenRAW.icns first
+# and signs the bundle afterwards.
 import os
+import platform
 import re
 import sys
 from pathlib import Path
@@ -12,6 +15,11 @@ version = re.search(r"__version__ = '([0-9.]+)'",
                     (root / 'lumen' / '__init__.py').read_text(encoding='utf-8')).group(1)
 art = root / 'build' / 'macos'
 minimum = os.environ.get('LUMEN_MACOS_MINIMUM', '15.0')
+# 2.3.3: Intel Macs build a pure x86_64 bundle; PyInstaller needs target_arch to
+# match the build Python, so tools/build_macos.sh picks the requirements file and
+# exports LUMEN_MACOS_ARCH from uname -m.
+arch = os.environ.get('LUMEN_MACOS_ARCH') or ('x86_64' if platform.machine().lower() in ('x86_64', 'amd64') else 'arm64')
+assert arch in ('arm64', 'x86_64'), arch
 
 sys.path.insert(0, str(root))
 from tools import bundle
@@ -41,11 +49,11 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='LumenRAW',
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
           console=False, disable_windowed_traceback=False, argv_emulation=False,
-          target_arch='arm64', codesign_identity=None, entitlements_file=None)
+          target_arch=arch, codesign_identity=None, entitlements_file=None)
 # 1.6.0: Contents/MacOS/lumen-cli, the command line and the MCP server (stdio).
 cli = EXE(pyz, a.scripts, [], exclude_binaries=True, name='lumen-cli',
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
-          console=True, argv_emulation=False, target_arch='arm64', codesign_identity=None, entitlements_file=None)
+          console=True, argv_emulation=False, target_arch=arch, codesign_identity=None, entitlements_file=None)
 coll = COLLECT(exe, cli, a.binaries, a.datas, strip=False, upx=False, name='LumenRAW')
 
 document = lambda name, types, rank='Alternate': {
@@ -66,7 +74,7 @@ app = BUNDLE(
         'CFBundleLocalizations': ['zh_CN', 'zh_TW', 'en', 'ja', 'ko', 'de', 'fr', 'es', 'ru'],
         'CFBundleAllowMixedLocalizations': True,
         'LSMinimumSystemVersion': minimum,
-        'LSArchitecturePriority': ['arm64'],
+        'LSArchitecturePriority': [arch],
         'LSApplicationCategoryType': 'public.app-category.photography',
         # 2.3.0 (issue #11): lumen-cli is a console EXE in the same COLLECT, and PyInstaller turns that
         # into LSBackgroundOnly = true: the window opens but the app never becomes the active one, so
