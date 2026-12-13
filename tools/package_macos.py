@@ -1,15 +1,20 @@
 """Package and verify the macOS app (1.3.1).
 
-  --minimum APP            print the highest macOS version any bundled arm64 binary requires
+  --minimum APP            print the highest macOS version any bundled binary requires
   --check-smoke REPORT     fail unless a smoke-test report shows Metal development and a real AI preview
-  --dmg APP OUT [--sample] build LumenRAW-<version>-macOS-arm64.dmg in OUT, then verify it:
+  --dmg APP OUT [--sample] build LumenRAW-<version>-macOS-<arch>.dmg in OUT, then verify it:
                            checksum, read-only mount, code signature, smoke test from the image
+
+2.3.3: the architecture comes from ``uname -m``, so the script also handles Intel
+(x86_64) builds; LUMEN_ALLOW_CPU_PIXELS=1 relaxes the Metal requirement for them
+(the app falls back to CPU when the kernel cannot be built).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import platform
 import shutil
 import struct
 import subprocess
@@ -22,6 +27,9 @@ sys.path.insert(0, str(PROJECT))
 from lumen import __version__  # noqa: E402
 
 ARM64 = 0x0100000C
+X86_64 = 0x01000007
+ARCH = X86_64 if platform.machine().lower() in ('x86_64', 'amd64') else ARM64
+ARCH_NAME = 'x86_64' if ARCH == X86_64 else 'arm64'
 LC_VERSION_MIN_MACOSX, LC_BUILD_VERSION = 0x24, 0x32
 
 
@@ -32,7 +40,7 @@ def _version(encoded):
 def _thin_minimum(data, offset):
     """Minimum macOS of one 64-bit Mach-O image at ``offset`` (LC_BUILD_VERSION / LC_VERSION_MIN)."""
     magic, cpu, _, _, count, _, _, _ = struct.unpack_from('<8I', data, offset)
-    if magic != 0xFEEDFACF or cpu != ARM64:
+    if magic != 0xFEEDFACF or cpu not in (ARM64, X86_64):
         return None
     position, found = offset + 32, None
     for _ in range(count):
@@ -55,10 +63,10 @@ def macho_minimum(path):
         data = head + stream.read()
     if data[:4] == b'\xcf\xfa\xed\xfe':
         return _thin_minimum(data, 0)
-    count = struct.unpack_from('>I', data, 4)[0]          # universal binary: use the arm64 slice
+    count = struct.unpack_from('>I', data, 4)[0]          # universal binary: use the build's slice
     for index in range(count):
         cpu, _, offset, _, _ = struct.unpack_from('>5I', data, 8 + index * 20)
-        if cpu == ARM64:
+        if cpu == ARCH:
             return _thin_minimum(data, offset)
     return None
 
@@ -80,7 +88,7 @@ def check_smoke(report_path):
         raise SystemExit('Smoke test failed:\n' + report.get('error', '(no error text)'))
     backend, enhance = report.get('backend', ''), report.get('enhance', '')
     print(f'backend: {backend}\nenhance: {enhance}\ncompute: {report.get("compute")}')
-    if not backend.startswith('Metal'):
+    if not backend.startswith('Metal') and os.environ.get('LUMEN_ALLOW_CPU_PIXELS') != '1':
         raise SystemExit(f'Pixel development did not run on Metal: {backend}')
     if 'CPUExecutionProvider' in enhance and os.environ.get('LUMEN_ALLOW_CPU_AI') != '1':
         raise SystemExit(f'AI preview fell back to the CPU: {enhance}')
@@ -162,7 +170,7 @@ def verify_dmg(output, app_name, sample):
 def package(app, folder, sample=None):
     app, folder = Path(app), Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    output = folder / f'LumenRAW-{__version__}-macOS-arm64.dmg'
+    output = folder / f'LumenRAW-{__version__}-macOS-{ARCH_NAME}.dmg'
     output.unlink(missing_ok=True)
     tool = build_dmg(app, output)
     report = dict(version=__version__, dmg=output.name, built_with=tool, bytes=output.stat().st_size)
