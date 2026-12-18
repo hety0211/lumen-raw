@@ -166,14 +166,41 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
         _copy_lens_info(info, path)
     elif path.suffix.lower() in RAW_EXTENSIONS:
         import rawpy
-        tags, warning = white_balance.metadata(path)
-        if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
-            return load_embedded(path, preview_limit, info, (tags, warning))
+        # ExifTool (about 0.3–0.5 s of Perl startup and file parse) runs on another core while
+        # LibRaw unpacks and develops the RAW, instead of delaying every decode by that time.
+        metadata = {}
+
+        def read_metadata():
+            try:
+                metadata['value'] = white_balance.metadata(path)
+            except Exception as exc:      # metadata() reports its own errors; keep unexpected ones
+                metadata['error'] = exc
+
+        reader = threading.Thread(target=read_metadata, name='lumen-metadata', daemon=True)
+        reader.start()
+
+        def tags_ready():
+            reader.join()
+            if 'error' in metadata:
+                raise metadata['error']
+            return metadata['value']
+
         try:
             opened = rawpy.imread(str(path))
         except rawpy.LibRawFileUnsupportedError:
             # 2.3.2: a format LibRaw does not know at all (Sony "Compressed RAW 2", ILCE-7M5).
+            tags, warning = tags_ready()
+            if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
+                return load_embedded(path, preview_limit, info, (tags, warning))
             return load_embedded(path, preview_limit, info, (tags, warning), known=False)
+        try:
+            tags, warning = tags_ready()
+        except BaseException:
+            opened.close()
+            raise
+        if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
+            opened.close()
+            return load_embedded(path, preview_limit, info, (tags, warning))
         with opened as raw:
             try:
                 raw.unpack()

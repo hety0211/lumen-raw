@@ -161,6 +161,18 @@ class Pane(QWidget):
         full = self.cull.loader.image(path, True) if self.zoomed else None
         image = full if full is not None else self.cull.loader.image(path)
         if image is None:
+            # Show the thumbnail already in memory while the 2560-pixel camera view decodes.
+            thumb = None
+            images = getattr(self.cull.window, 'thumb_images', None)
+            if images is not None:
+                thumb = images.image(path)
+            if thumb is not None and not thumb.isNull():
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
+                scale = min(area.width() / thumb.width(), area.height() / thumb.height())
+                width, height = thumb.width() * scale, thumb.height() * scale
+                target = QRectF(area.center().x() - width / 2, area.center().y() - height / 2, width, height)
+                painter.drawImage(target, thumb)
             painter.setPen(QColor('#8a8780'))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr('正在读取…'))
             return
@@ -259,14 +271,21 @@ class CullWindow(QWidget):
         self.setStyleSheet('QWidget#cullWindow { background: #050506; } QLabel { background: transparent; color: #d8d4cc; }'
                            ' QLabel#cullHints { color: #e6c84f; } QLabel#cullHelp { color: #7c7972; font-size: 11px; }')
         self.paths = [r['path'] for r in rows]
-        self.rows = {}
+        # ``rows`` from start_culling() already carry bursts, hints and ratings: no second query.
+        self.rows = {r['path']: dict(r) for r in rows}
         self.index = max(0, min(start, len(self.paths) - 1))
         self.candidate = min(self.index + 1, len(self.paths) - 1)
         self.compare = False
         self.active_right = False
         self.advance = False
         self.show_faces = True
-        self.loader = ViewLoader(window.previews, self)
+        # Keep decoded camera views and 100 % images between culling sessions: the loader lives
+        # on the main window instead of being thrown away each time C closes the window.
+        loader = getattr(window, 'cull_loader', None)
+        if loader is None:
+            loader = ViewLoader(window.previews, window)
+            window.cull_loader = loader
+        self.loader = loader
         self.loader.loaded.connect(self.view_loaded)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -329,7 +348,6 @@ class CullWindow(QWidget):
         self.help.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.help.setContentsMargins(0, 2, 0, 8)
         layout.addWidget(self.help)
-        self.refresh_rows()
         self.strip_model.set_rows([self.rows[p] for p in self.paths])
         self.go(self.index)
         # Every key belongs to the culling view: buttons never take the focus (Space, arrows, Tab).
@@ -382,6 +400,10 @@ class CullWindow(QWidget):
 
     def thumbnail_arrived(self, path):
         self.strip_model.changed(path)
+        # The pane shows the thumbnail as a placeholder until the 2560-pixel view arrives.
+        for pane in (self.left, self.right):
+            if pane.row is not None and pane.row['path'] == path:
+                pane.update()
 
     def view_loaded(self, path):
         for pane in (self.left, self.right):
@@ -413,6 +435,11 @@ class CullWindow(QWidget):
         self.left.set_row(self.current_row())
         if self.compare:
             self.right.set_row(self.rows[self.paths[self.candidate]])
+        # Ask for the visible photo(s) before the neighbours, so the first paint does not wait
+        # behind a low-priority read-ahead job.
+        self.loader.request(self.current_row()['path'])
+        if self.compare:
+            self.loader.request(self.rows[self.paths[self.candidate]]['path'])
         for pane in (self.left, self.right):
             if pane.zoomed and pane.row is not None and pane.isVisible():
                 self.loader.request(pane.row['path'], True)
@@ -590,7 +617,12 @@ class CullWindow(QWidget):
                 self.window.open_path(path)
 
     def closeEvent(self, event):
-        self.loader.shutdown()
+        # The loader outlives this window (it is owned by the main window): stop listening to it
+        # but keep the decoded views and let queued reads finish for the next C press.
+        try:
+            self.loader.loaded.disconnect(self.view_loaded)
+        except (RuntimeError, TypeError):
+            pass
         path = self.target_row()['path'] if self.paths else ''
         super().closeEvent(event)
         self.closed.emit(path)

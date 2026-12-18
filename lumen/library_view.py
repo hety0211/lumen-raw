@@ -826,6 +826,7 @@ class LibraryModeMixin:
         self.library_indexed = False
         self.library_worker.parts = analysis_parts()
         self.cull_window = None
+        self.cull_loader = None
         try:
             size = int(i18n.setting(SETTING_SIZE, str(THUMB_DEFAULT)))
         except (TypeError, ValueError):

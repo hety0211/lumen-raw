@@ -1,11 +1,35 @@
 """Read-only camera metadata and temperature corrections relative to as-shot WB."""
+import collections
 import json
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 import numpy as np
 from .i18n import tr
+
+#: ExifTool reads a 45–61 MP RAW for about 0.4 s (Perl start, file parse).  The same file is
+#: read again when 100 % detail decodes the full RAW or another consumer asks for metadata, so
+#: successful results are cached by path, size and modification time.
+METADATA_CACHE_ITEMS = 64
+_metadata_cache = collections.OrderedDict()
+_metadata_lock = threading.Lock()
+
+
+def clear_metadata_cache():
+    """Forget cached ExifTool metadata (for tests and diagnostics)."""
+    with _metadata_lock:
+        _metadata_cache.clear()
+
+
+def _metadata_key(path):
+    try:
+        resolved = Path(path).resolve()
+        status = resolved.stat()
+    except OSError:
+        return None
+    return str(resolved), status.st_size, status.st_mtime_ns
 
 
 def exiftool():
@@ -24,6 +48,12 @@ def exiftool():
 
 
 def metadata(path):
+    key = _metadata_key(path)
+    if key is not None:
+        with _metadata_lock:
+            if key in _metadata_cache:
+                _metadata_cache.move_to_end(key)
+                return dict(_metadata_cache[key]), ''
     command = exiftool()
     if command is None:
         return {}, tr('未安装元数据读取器')
@@ -48,7 +78,14 @@ def metadata(path):
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode:
             return {}, tr('元数据读取失败；使用相机白平衡增益')
-        return json.loads(result.stdout.decode('utf-8'))[0], ''
+        tags = json.loads(result.stdout.decode('utf-8'))[0]
+        if key is not None:
+            with _metadata_lock:
+                _metadata_cache[key] = dict(tags)
+                _metadata_cache.move_to_end(key)
+                while len(_metadata_cache) > METADATA_CACHE_ITEMS:
+                    _metadata_cache.popitem(last=False)
+        return tags, ''
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {}, tr('元数据不可用；使用相机白平衡增益')
 
