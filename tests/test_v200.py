@@ -560,6 +560,31 @@ def test_culling_moves_rates_compares_and_opens(app, library_window, tmp_path):
     assert w.mode == 'develop'
 
 
+def test_reopening_culling_keeps_decoded_views_in_memory(app, library_window, tmp_path):
+    w = library_window
+    paths = [photo(tmp_path / 'again' / f'V{i}.jpg', seed=i) for i in range(3)]
+    w.import_folder(str(tmp_path / 'again'))
+    wait_until(app, lambda: len(w.library_model.rows) == 3)
+    wait_until(app, lambda: not w.library_worker.pending(), 60)
+    w.refresh_library_grid()
+    w.select_library_path(paths[0])
+    w.start_culling()
+    loader = w.cull_loader
+    assert w.cull_window is not None and w.cull_window.loader is loader
+    wait_until(app, lambda: loader.image(paths[0]) is not None)
+    view = loader.views[paths[0]]
+    assert w.cull_window.rows[paths[0]]['path'] == paths[0] and w.cull_window.rows[paths[0]]['blurry'] is False
+    w.cull_window.close()
+    wait_until(app, lambda: w.cull_window is None)
+    assert w.cull_loader is loader and loader.views.get(paths[0]) is view
+    # Pressing C again shows the photo at once: the decoded view outlived the window.
+    w.start_culling()
+    assert w.cull_window is not None and w.cull_window.loader is loader
+    assert w.cull_window.loader.image(paths[0]) is view
+    w.cull_window.close()
+    wait_until(app, lambda: w.cull_window is None)
+
+
 def test_the_filmstrip_uses_cached_thumbnails_and_prefetches_neighbours(app, library_window, tmp_path):
     w = library_window
     paths = [photo(tmp_path / 'strip' / f'S{i}.jpg', seed=i) for i in range(3)]

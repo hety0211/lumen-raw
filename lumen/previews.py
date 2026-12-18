@@ -8,6 +8,9 @@ still follow the camera's own rendering.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import collections
 import hashlib
 import io
 import logging
@@ -81,14 +84,49 @@ SIDEWAYS = {5, 6, 7, 8}
 EXIF_FLIP = {1: 0, 3: 3, 6: 6, 8: 5}
 
 
+#: Extracted embedded JPEGs kept in memory (path, size, mtime → result): the develop view,
+#: the culling view, 100 % views and time-lapse sizing all ask for the same file.
+JPEG_CACHE_BYTES = 64 * 1024 * 1024
+_jpeg_cache = collections.OrderedDict()
+_jpeg_cache_bytes = 0
+_jpeg_cache_lock = threading.Lock()
+
+
+def _jpeg_cache_key(path):
+    try:
+        status = Path(path).resolve().stat()
+    except OSError:
+        return None
+    return str(Path(path).resolve()), status.st_size, status.st_mtime_ns
+
+
+def clear_jpeg_cache():
+    """Forget extracted embedded JPEGs (for tests and diagnostics)."""
+    global _jpeg_cache_bytes
+    with _jpeg_cache_lock:
+        _jpeg_cache.clear()
+        _jpeg_cache_bytes = 0
+
+
 def exiftool_jpeg(path):
     """``(jpeg bytes, flip, (width, height) or None)`` of the largest embedded JPEG, read with
     ExifTool, for RAW files LibRaw cannot open at all (2.3.2: Sony "Compressed RAW 2" of the
     ILCE-7M5); ``(width, height)`` is the camera's picture size (DefaultCropSize).  None without
-    ExifTool or a JPEG."""
+    ExifTool or a JPEG.
+
+    One ExifTool process returns the metadata and the JPEG (``-j -b``: base64 in the JSON),
+    and the result is cached by path, size and modification time, so the develop view, the
+    culling view and 100 % views do not start Perl for the same file again."""
+    global _jpeg_cache_bytes
     import json
     import subprocess
     from .white_balance import exiftool
+    key = _jpeg_cache_key(path)
+    if key is not None:
+        with _jpeg_cache_lock:
+            if key in _jpeg_cache:
+                _jpeg_cache.move_to_end(key)
+                return _jpeg_cache[key]
     command = exiftool()
     if command is None:
         return None
@@ -96,27 +134,57 @@ def exiftool_jpeg(path):
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     target = ['--', str(Path(path).resolve())]
     try:
-        result = subprocess.run([*command, '-config', '', '-j', '-n', '-charset', 'filename=UTF8', '-IFD0:Orientation',
-                                 '-JpgFromRawLength', '-PreviewImageLength', '-DefaultCropSize', *target],
-                                capture_output=True, timeout=15, env=env, creationflags=flags)
+        result = subprocess.run([*command, '-config', '', '-j', '-b', '-n', '-charset', 'filename=UTF8',
+                                 '-IFD0:Orientation', '-JpgFromRawLength', '-PreviewImageLength', '-DefaultCropSize',
+                                 '-JpgFromRaw', '-PreviewImage', *target],
+                                capture_output=True, timeout=30, env=env, creationflags=flags)
         if result.returncode:
             return None
         tags = json.loads(result.stdout.decode('utf-8'))[0]
-        lengths = {name: tags.get(name + 'Length') for name in ('JpgFromRaw', 'PreviewImage')}
-        lengths = {name: value for name, value in lengths.items() if isinstance(value, int) and value > 0}
-        if not lengths:
-            return None
-        result = subprocess.run([*command, '-config', '', '-b', '-charset', 'filename=UTF8',
-                                 '-' + max(lengths, key=lengths.get), *target],
-                                capture_output=True, timeout=30, env=env, creationflags=flags)
+        data = None
+        candidates = []
+        for name in ('JpgFromRaw', 'PreviewImage'):
+            value = tags.get(name)
+            if isinstance(value, str) and value.startswith('base64:'):
+                try:
+                    decoded = base64.b64decode(''.join(value[7:].split()))
+                except (ValueError, binascii.Error):
+                    continue
+                if decoded.startswith(b'\xff\xd8'):
+                    candidates.append(decoded)
+        if candidates:
+            data = max(candidates, key=len)
+        else:
+            # Older ExifTool builds do not put binary tags into -j output: extract the largest
+            # preview in a second call, as before.
+            lengths = {name: tags.get(name + 'Length') for name in ('JpgFromRaw', 'PreviewImage')}
+            lengths = {name: value for name, value in lengths.items() if isinstance(value, int) and value > 0}
+            if not lengths:
+                return None
+            result = subprocess.run([*command, '-config', '', '-b', '-charset', 'filename=UTF8',
+                                     '-' + max(lengths, key=lengths.get), *target],
+                                    capture_output=True, timeout=30, env=env, creationflags=flags)
+            if result.returncode:
+                return None
+            data = result.stdout
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
         log.info('ExifTool preview of %s unavailable', path, exc_info=True)
         return None
-    if result.returncode or not result.stdout.startswith(b'\xff\xd8'):
+    if not data.startswith(b'\xff\xd8'):
         return None
     size = str(tags.get('DefaultCropSize', '')).split()
     size = (int(float(size[0])), int(float(size[1]))) if len(size) == 2 else None
-    return result.stdout, EXIF_FLIP.get(tags.get('Orientation'), 0), size
+    found = (data, EXIF_FLIP.get(tags.get('Orientation'), 0), size)
+    if key is not None and len(data) <= JPEG_CACHE_BYTES:
+        with _jpeg_cache_lock:
+            if key in _jpeg_cache:
+                _jpeg_cache_bytes -= len(_jpeg_cache.pop(key)[0])
+            _jpeg_cache[key] = found
+            _jpeg_cache_bytes += len(data)
+            while _jpeg_cache_bytes > JPEG_CACHE_BYTES and _jpeg_cache:
+                _, (old, _, _) = _jpeg_cache.popitem(last=False)
+                _jpeg_cache_bytes -= len(old)
+    return found
 
 
 def _boxes(buffer):
