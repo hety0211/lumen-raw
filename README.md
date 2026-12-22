@@ -498,3 +498,14 @@ Application code is released under the **[MIT License](LICENSE)**. Third-party l
 Built with Python, PySide6 / Qt, NumPy, OpenCV, rawpy / LibRaw, Pillow, tifffile, ONNX Runtime, PyAV / FFmpeg and PyObjC. Lens profiles come from the [lensfun](https://lensfun.github.io/) project; models from Real-ESRGAN, KAIR / DPIR, NAFNet, MiDaS, U²-Net, SkySeg, TorchVision, FunAudioLLM SenseVoice, YuNet (OpenCV Zoo) and Google MediaPipe Face Mesh; installer translations from Inno Setup.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and contributions. Before sharing sample photos publicly, make sure you may share them and remove sensitive location or personal information.
+
+## Optional image generator
+
+Set `LUMEN_IMAGE_GENERATOR` to the absolute path of a trusted Python 3 script before starting LumenRAW. The command is hidden by default. Choose **File → Generate image** to add the result through the regular photo importer. Wait for any current load or export to finish before generating.
+
+The script runs with your permissions in isolated mode. It receives no artwork or credentials from the editor. It should print the absolute path of one PNG or JPEG stored alongside the script, print nothing on cancellation, and exit with a nonzero status on failure. Any prompt, authentication or charge confirmation belongs in the generator. To test locally, put a sample.png next to this script.
+
+```python
+from pathlib import Path
+print(Path(__file__).resolve().with_name("sample.png"))
+```

@@ -845,6 +845,8 @@
  "语言": "Idioma",
  "界面语言将在重新启动 LUMEN RAW 后切换为 {name}。现在重新启动吗？": "La interfaz cambiará a {name} al reiniciar LUMEN RAW. ¿Reiniciar ahora?",
  "文件": "Archivo",
+ "生成图像…": "Generar imagen…",
+ "生成图像失败。": "No se pudo generar la imagen.",
  "导入照片…": "Importar fotos…",
  "保存当前工程": "Guardar proyecto",
  "导出成片…": "Exportar foto…",
