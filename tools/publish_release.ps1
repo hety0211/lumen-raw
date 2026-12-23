@@ -3,16 +3,29 @@
 # 2.1.1: also the update installer and the update feed lumen-update.json (the editor reads the
 # copy on the Latest release), and the AI models the feed lists on the 'ai-models' pre-release
 # (only the files not uploaded before; they are named after their content).
-# Run with publish-release.cmd after build-release.cmd succeeded.
-param([string]$Repo = 'hety0211/lumen-raw', [switch]$Draft)
-$ErrorActionPreference = 'Continue'
+# Default: offline verification only. -Publish is required even for a remote draft.
+param([string]$Repo = 'hety0211/lumen-raw', [switch]$Draft, [switch]$Publish, [string]$PythonPath = '')
+$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 $version = ([regex]::Match((Get-Content -Raw -LiteralPath 'lumen\__init__.py'), "__version__ = '([0-9.]+)'")).Groups[1].Value
 $tag = "v$version"
-$publish = Join-Path $root (".publish\v" + $version.Replace('.', ''))
-$packages = Join-Path $publish 'packages'
-$logs = Join-Path $publish 'logs'
+$publishDir = Join-Path $root (".publish\v" + $version.Replace('.', ''))
+$packages = Join-Path $publishDir 'packages'
+$logs = Join-Path $publishDir 'logs'
+# No git / gh calls, including authentication, during local verification.
+$python = @($PythonPath, $env:LUMEN_PYTHON, '.venv\Scripts\python.exe', '..\venv\Scripts\python.exe') |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $python) { Write-Error 'Pass -PythonPath with the release Python environment.'; exit 1 }
+$flags = @('-B', 'tools\verify_release.py')
+if ($Publish) { $flags += '--require-signed' }
+& $python @flags
+if ($LASTEXITCODE -ne 0) { exit 1 }
+if (-not $Publish) {
+    Write-Host 'Offline preflight finished. No GitHub actions were taken.'
+    exit 0
+}
+$ErrorActionPreference = 'Continue'
 $log = Join-Path $logs 'publish.log'
 $status = Join-Path $logs 'publish-status.txt'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
@@ -38,7 +51,7 @@ try {
     $setup = Join-Path $packages "LumenRAW-$version-Setup.exe"
     $zip = Join-Path $packages "LumenRAW-$version-Windows.zip"
     $sums = Join-Path $packages 'SHA256SUMS.txt'
-    $notes = Join-Path $publish 'release-notes.md'
+    $notes = Join-Path $publishDir 'release-notes.md'
     $updateSetup = Join-Path $packages "LumenRAW-$version-Update.exe"
     $feed = Join-Path $packages 'lumen-update.json'
     # 2.1.2: the feed's signature (tools/make_update_feed.py); editors trust the mirrors' copy only with it.
@@ -94,9 +107,20 @@ try {
     if ($branch -ne 'main') { Fail "expected branch main, found $branch" }
     $behind = ((Capture $git @('rev-list', '--count', 'HEAD..origin/main')) -join '').Trim()
     if ($behind -ne '0') { Fail "local main is $behind commit(s) behind origin/main; pull first" }
-    Run 'git add' $git @('add', '-A')
+    # Require an explicit list of source paths for this release. Never
+    # auto-stage unrelated local work, raw photos or account-specific files.
+    $list = Join-Path $publishDir 'source-files.txt'
+    if (-not (Test-Path -LiteralPath $list)) { Fail "missing $list" }
+    $files = @(Get-Content -LiteralPath $list -Encoding UTF8 | Where-Object { $_.Trim() })
+    if (-not $files.Count) { Fail 'empty source list' }
+    foreach ($file in $files) {
+        if ($file -notmatch '^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$' -or $file.Contains('..') -or
+            -not (Test-Path -LiteralPath $file -PathType Leaf)) { Fail "invalid source path: $file" }
+    }
+    Run 'git add source list' $git (@('add', '--') + $files)
     $staged = Capture $git @('diff', '--cached', '--name-only')
     foreach ($name in $staged) {
+        if ($name -and $name -cnotin $files) { Fail "unexpected staged path: $name" }
         # 2.1.2: the offline map (Natural Earth, tools/build_map.py) is a deliberate 7.9 MB asset.
         if ($name -and $name -ne 'assets/map/world.npz' -and (Test-Path -LiteralPath $name) -and (Get-Item -LiteralPath $name).Length -gt 5MB) {
             Fail "refusing to commit large file $name"
@@ -105,12 +129,9 @@ try {
     Say ("staged files: " + ($staged | Where-Object { $_ }).Count)
     if (($staged | Where-Object { $_ }).Count -gt 0) {
         # The release's commit message lives next to its notes: .publish\vXYZ\commit-message.txt
-        $message = Join-Path $publish 'commit-message.txt'
+        $message = Join-Path $publishDir 'commit-message.txt'
         if (-not (Test-Path -LiteralPath $message)) {
-            $message = Join-Path $logs 'commit-message.txt'
-            [System.IO.File]::WriteAllLines($message, [string[]]@("Release $version", '',
-                'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
-                'Claude-Session: https://claude.ai/code/session_01LKYm3S2prKHeMAYv8jFn4n'))
+            Fail "missing $message"
         }
         Run 'git commit' $git @('commit', '-F', $message)
     }
@@ -183,7 +204,7 @@ try {
     $report = [ordered]@{ version = $version; repository = "https://github.com/$Repo"; release = $release.html_url;
                           commit = $head; draft = $release.draft; assets = $release.assets.Count;
                           all_remote_assets_match = $true; published_at = $release.published_at }
-    $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $publish 'published-report.json') -Encoding UTF8
+    $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $publishDir 'published-report.json') -Encoding UTF8
     Set-Content -LiteralPath $status -Value "SUCCESS $($release.html_url)" -Encoding UTF8
     Say ''
     Say "SUCCESS: $($release.html_url)"

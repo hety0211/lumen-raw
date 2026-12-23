@@ -46,7 +46,7 @@ try {
     $baseProbe = "import PySide6, rawpy, cv2, tifffile, numpy, PyInstaller, pytest, onnxruntime; print('base ok')"
     $runtimeProbe = "import onnxruntime as o, windowsml; v = tuple(int(x) for x in o.__version__.split('.')[:2]); assert v >= (1, 30), o.__version__; assert 'DmlExecutionProvider' in o.get_available_providers(), o.get_available_providers(); print('onnxruntime', o.__version__, o.get_available_providers())"
     $python = $null
-    foreach ($candidate in @($PythonPath, $env:LUMEN_PYTHON, '.venv\Scripts\python.exe')) {
+    foreach ($candidate in @($PythonPath, $env:LUMEN_PYTHON, '.venv\Scripts\python.exe', '..\venv\Scripts\python.exe')) {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) {
             & $candidate -c $baseProbe 2>&1 | ForEach-Object { "$_" } | Out-Host
             if ($LASTEXITCODE -eq 0) { $python = (Resolve-Path -LiteralPath $candidate).Path; break }
@@ -76,23 +76,31 @@ try {
     Step 'DirectML GPU graphs'
     Run 'GPU node execution check' $python @('tools\check_gpu.py')
 
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    $localSamples = Join-Path (Split-Path -Parent $root) 'samples'
+    if (-not $env:LUMEN_SAMPLES -and (Test-Path -LiteralPath $localSamples -PathType Container)) {
+        $env:LUMEN_SAMPLES = $localSamples
+    }
     if (-not $SkipTests) {
         Step 'Regression tests'
-        $env:QT_QPA_PLATFORM = 'offscreen'
-        $basetemp = Join-Path $publish 'pytest-temp'
-        if (Test-Path -LiteralPath $basetemp) { Remove-Item -LiteralPath $basetemp -Recurse -Force }
+        $basetemp = Join-Path $publish ("pytest-temp-" + [guid]::NewGuid().ToString('N'))
         Run 'pytest' $python @('-m', 'pytest', 'tests', '-q', '-p', 'no:cacheprovider', "--basetemp=$basetemp") (Join-Path $logs 'pytest.log')
-        Remove-Item Env:\QT_QPA_PLATFORM
+        Say 'Regression tests passed'
     }
 
     Step 'Sample photo'
     $sample = $null
-    foreach ($candidate in @($SampleRaw, 'F:\DCIM\100MSDCF\DSC07998.ARW', 'F:\DCIM\100MSDCF\DSC08026.ARW')) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate)) { $sample = (Resolve-Path -LiteralPath $candidate).Path; break }
+    $samples = @($SampleRaw)
+    if ($env:LUMEN_SAMPLES) { $samples += Join-Path $env:LUMEN_SAMPLES 'Nuernberg.CR3' }
+    foreach ($candidate in $samples) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $sample = (Resolve-Path -LiteralPath $candidate).Path
+            break
+        }
     }
     if (-not $sample) {
         $sample = Join-Path $publish 'synthetic-sample.png'
-        Run 'synthetic sample' $python @('-c', "import sys; sys.path.insert(0, '.'); import numpy as np, cv2; from tools.bench_pipeline import sample; cv2.imwrite(r'$sample', (np.clip(sample(None), 0, 1) ** (1 / 2.2) * 65535).astype(np.uint16)[..., ::-1])")
+        Run 'synthetic sample' $python @('-c', "import sys, cv2, numpy as np; from pathlib import Path; from tools.bench_pipeline import sample; rgb = (np.clip(sample(None), 0, 1) ** (1 / 2.2) * 65535).astype(np.uint16); ok, buf = cv2.imencode('.png', rgb[..., ::-1]); assert ok; Path(sys.argv[1]).write_bytes(buf.tobytes())", $sample)
         Say 'No camera RAW found; using a synthetic 16-bit PNG.'
     }
     Say "Sample: $sample"
@@ -108,7 +116,7 @@ try {
     Step 'Frozen smoke test'
     $frozenSmoke = Join-Path $publish 'portable-smoke'
     if (Test-Path -LiteralPath $frozenSmoke) { Remove-Item -LiteralPath $frozenSmoke -Recurse -Force }
-    $process = Start-Process -FilePath 'dist\LumenRAW\LumenRAW.exe' -ArgumentList @('--smoke-test', "`"$sample`"", "`"$frozenSmoke`"") -Wait -PassThru
+    $process = Start-Process -FilePath 'dist\LumenRAW\LumenRAW.exe' -ArgumentList @('--smoke-test', "`"$sample`"", "`"$frozenSmoke`"") -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { Fail "frozen smoke test (exit $($process.ExitCode)); see $frozenSmoke\report.json" }
     Get-Content -LiteralPath (Join-Path $frozenSmoke 'report.json') -Encoding UTF8 | Where-Object { $_ -match '"(ok|backend|provider|device|warning)"' } | ForEach-Object { Say $_ }
     # 1.6.0: the console lumen-cli.exe (command line and MCP server).
@@ -125,7 +133,7 @@ try {
     Step 'Inno Setup installer'
     if (-not $Iscc) {
         $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
-        $options = @()
+        $options = @((Join-Path $root '.publish\tools\inno\ISCC.exe'))
         if ($command) { $options += $command.Source }
         $options += @("${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
                       "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -145,21 +153,21 @@ try {
     Step 'Installer extraction check'
     $extract = Join-Path $publish 'installer-extract'
     if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-    $process = Start-Process -FilePath $setup -ArgumentList @('/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$extract`"", "/LOG=`"$(Join-Path $logs 'installer-extract.log')`"") -Wait -PassThru
+    $process = Start-Process -FilePath $setup -ArgumentList @('/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$extract`"", "/LOG=`"$(Join-Path $logs 'installer-extract.log')`"") -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { Fail "installer extraction (exit $($process.ExitCode))" }
     $verified = Join-Path $packages "LumenRAW-$version-Installer-verified.json"
     if (Test-Path -LiteralPath $verified) { Remove-Item -LiteralPath $verified -Force }    # Run appends to its log file
     Run 'compare installer with frozen build' $python @('tools\verify_installer.py', $extract) $verified
     $installedSmoke = Join-Path $publish 'installer-smoke'
     if (Test-Path -LiteralPath $installedSmoke) { Remove-Item -LiteralPath $installedSmoke -Recurse -Force }
-    $process = Start-Process -FilePath (Join-Path $extract 'LumenRAW.exe') -ArgumentList @('--smoke-test', "`"$sample`"", "`"$installedSmoke`"") -Wait -PassThru
+    $process = Start-Process -FilePath (Join-Path $extract 'LumenRAW.exe') -ArgumentList @('--smoke-test', "`"$sample`"", "`"$installedSmoke`"") -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { Fail "installer smoke test (exit $($process.ExitCode))" }
     Run 'installed lumen-cli and MCP check' $python @('tools\check_cli.py', (Join-Path $extract 'lumen-cli.exe'), $sample, (Join-Path $publish 'installer-cli-smoke')) (Join-Path $logs 'installer-cli-smoke.log')
 
     Step 'Update installer check'
     $updateExtract = Join-Path $publish 'update-extract'
     if (Test-Path -LiteralPath $updateExtract) { Remove-Item -LiteralPath $updateExtract -Recurse -Force }
-    $process = Start-Process -FilePath $updateSetup -ArgumentList @('/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$updateExtract`"", "/LOG=`"$(Join-Path $logs 'update-extract.log')`"") -Wait -PassThru
+    $process = Start-Process -FilePath $updateSetup -ArgumentList @('/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$updateExtract`"", "/LOG=`"$(Join-Path $logs 'update-extract.log')`"") -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { Fail "update installer extraction (exit $($process.ExitCode))" }
     $verified = Join-Path $packages "LumenRAW-$version-Update-verified.json"
     if (Test-Path -LiteralPath $verified) { Remove-Item -LiteralPath $verified -Force }

@@ -1,5 +1,22 @@
 # 更新记录
 
+## 2.3.4 · 2026-12-23 · Windows
+
+- 修复 Windows 中文文件名、上级目录和临时目录导致的 EXIF 信息缺失。图库、显影、水印、XMP 读写、导出和内嵌 JPEG 读取统一使用 UTF-8 路径。
+- 修复安装目录含中文时 YuNet 无法加载的问题。模型不可用、模型加载失败、关键点检测失败和未找到人脸分别处理，重新检测可重试。
+- 全屏选片重开时复用近期预览，普通视图与 100% 视图分别校验文件状态。换图、重扫、清缓存和退出后防止迟到的读取结果覆盖新图。索尼 ARW 并行读取元数据和解包，压缩 RAW 2 仍使用内嵌 JPEG。
+- 增加 GPU 异常输出保护。非有限值触发 CPU 回退。无局部明暗映射的融合显影路径中，抽查全黑像素并用 CPU 核对，确认细节丢失时重算。尚未获得 #18 的原始 NEF，未确认其根因。
+- 自 2.3.4 起使用新的更新签名密钥，保留旧公钥。旧版可直连 GitHub 更新。仅能使用镜像的用户需手动升级一次。
+- 工程格式保持 9。macOS 的现有安装包仍为 2.3.3。
+
+### English
+
+- Keep Unicode paths intact across metadata, library scans, sidecars, watermarks, exports and embedded previews on Windows.
+- Load YuNet from memory and allow portrait detection to retry after a failed model load. Distinguish landmark failures from no faces.
+- Reuse recent culling views with file checks and reject late results. Overlap ARW metadata reads with unpacking. Compressed RAW 2 still uses the embedded JPEG.
+- Fall back to CPU on non-finite GPU output or verified shadow loss in sampled, pointwise fused renders. The original NEF for #18 remains unverified.
+- Rotate the update signing key and keep the old public key. Earlier clients can still update directly from GitHub. Mirror-only users need one manual upgrade.
+
 ## 2.3.3 · 2026-12-04
 
 2.3.3 打开更多品牌的 RAW：宾得、三星、徕卡、哈苏、飞思、Leaf、玛米亚、爱普生、美能达、柯达的 RAW 以前在导入文件夹时被跳过，现在可以导入、选片、编辑和导出。Mac 版同时追上 Windows：2.3.1 和 2.3.2 的改动（相机色彩参考、AI 副本的镜头数据、MCP 修复、索尼 A7 V 尺寸）一起进入 Mac 版。工程格式仍为 9。

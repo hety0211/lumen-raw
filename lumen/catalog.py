@@ -22,7 +22,6 @@ import os
 import re
 import shutil
 import sqlite3
-import subprocess
 import tempfile
 import threading
 import time
@@ -435,10 +434,8 @@ def _exiftool():
 
 
 def _run(arguments, timeout=120):
-    env = dict(os.environ, LC_ALL='C', LANG='C', LC_CTYPE='C')
-    result = subprocess.run([*_exiftool(), '-config', '', *arguments], capture_output=True, timeout=timeout,
-                            env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    return result
+    from .white_balance import run_exiftool
+    return run_exiftool(_exiftool(), arguments, timeout)
 
 
 def _fields_from_tags(tags):
@@ -467,13 +464,7 @@ def read_xmp(paths):
     names = list(sources)
     for start in range(0, len(names), 200):
         batch = names[start:start + 200]
-        with tempfile.NamedTemporaryFile('w', suffix='.args', delete=False, encoding='utf-8') as handle:
-            handle.write('\n'.join(['-j', '-charset', 'filename=UTF8', '-XMP-xmp:Rating#', '-XMP-xmp:Label', '--'] + batch))
-            arguments = handle.name
-        try:
-            output = _run(['-charset', 'filename=UTF8', '-@', arguments])
-        finally:
-            os.unlink(arguments)
+        output = _run(['-j', '-XMP-xmp:Rating#', '-XMP-xmp:Label', '--', *batch])
         try:
             records = json.loads(output.stdout.decode('utf-8') or '[]')
         except ValueError:
@@ -514,13 +505,7 @@ def _write_sidecars(entries):
                     lines += [f'-XMP-exif:GPSLatitude={position[0]:.6f}', f'-XMP-exif:GPSLongitude={position[1]:.6f}',
                               '-XMP-exif:GPSMapDatum=WGS-84']
             lines += [str(sidecar(entry['photo']).resolve()), '-execute']
-        with tempfile.NamedTemporaryFile('w', suffix='.args', delete=False, encoding='utf-8') as handle:
-            handle.write('\n'.join(lines))
-            arguments = handle.name
-        try:
-            result = _run(['-@', arguments], timeout=max(60, 2 * (len(lines) // 6 + 1)))
-        finally:
-            os.unlink(arguments)
+        result = _run(lines, timeout=max(60, 2 * (len(lines) // 6 + 1)))
         errors += [line for line in result.stderr.decode('utf-8', 'replace').splitlines() if line.strip()
                    and not line.startswith('Warning')]
     return errors

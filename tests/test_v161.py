@@ -88,15 +88,8 @@ def test_scrolling_a_panel_does_not_change_the_slider_arriving_under_the_pointer
 
 def _exiftool(*arguments):
     """ExifTool with UTF-8 file names (Windows passes command-line arguments in the ANSI code page)."""
-    import subprocess
-    import tempfile
-    from lumen.white_balance import exiftool
-    with tempfile.NamedTemporaryFile('w', suffix='.args', delete=False, encoding='utf-8') as handle:
-        handle.write('\n'.join(map(str, arguments)))
-    try:
-        result = subprocess.run([*exiftool(), '-charset', 'filename=UTF8', '-@', handle.name], capture_output=True)
-    finally:
-        os.unlink(handle.name)
+    from lumen.white_balance import exiftool, run_exiftool
+    result = run_exiftool(exiftool(), arguments)
     assert result.returncode == 0, result.stderr
     return result.stdout
 

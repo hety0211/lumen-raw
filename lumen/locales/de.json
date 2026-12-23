@@ -1505,6 +1505,8 @@
  "请先选择要修饰的人脸。": "Zuerst die Gesichter wählen, die retuschiert werden sollen.",
  "点画面上的编号或上方的编号按钮选择人脸，Ctrl 或 Shift 点击可多选；滑块作用于所选的每张人脸。人像修饰在调色、蒙版与裁切之前作用于原片，人脸位置随工程保存。": "Gesichter über ihre Nummern im Foto oder die Nummernknöpfe oben wählen; mit Strg- oder Umschalt-Klick mehrere. Die Regler wirken auf jedes gewählte Gesicht. Die Porträtretusche wirkt auf das Original, vor Farbe, Masken und Zuschnitt; die Gesichtspositionen werden mit dem Projekt gespeichert.",
  "缺少人脸模型，请在“帮助 → AI 模型”中下载。": "Die Gesichtsmodelle fehlen; unter Hilfe → KI-Modelle herunterladen.",
+ "人脸模型加载失败，请检查模型后重试。": "Gesichtsmodelle konnten nicht geladen werden. Modelle prüfen und erneut versuchen.",
+ "面部关键点检测失败，请重新检测。": "Gesichtsmerkmale konnten nicht erkannt werden. Erkennung erneut starten.",
  "人脸检测失败：": "Gesichtserkennung fehlgeschlagen: ",
  "{count} 张人脸 · 已选 {chosen} 张": "{count} Gesichter · {chosen} gewählt",
  "全部": "Alle",

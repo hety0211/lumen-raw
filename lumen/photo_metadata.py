@@ -99,12 +99,10 @@ def copy_from(source, target, location=True, position=None):
 
     2.1.2: ``position`` (``(lat, lon)``, e.g. chosen on the map) is written as the export's EXIF
     and XMP GPS position, over the original's, when ``location`` is on."""
-    import os
     import subprocess
-    import tempfile
     from . import __version__
     from .i18n import tr
-    from .white_balance import exiftool
+    from .white_balance import exiftool, run_exiftool
     command = exiftool()
     if command is None:
         return tr('没有找到 ExifTool')
@@ -129,18 +127,10 @@ def copy_from(source, target, location=True, position=None):
     if ext != '.dng':
         lines.append('-ExifIFD:ColorSpace=sRGB')
     lines += ['--', str(target)]
-    with tempfile.NamedTemporaryFile('w', suffix='.args', delete=False, encoding='utf-8') as handle:
-        handle.write('\n'.join(lines))
-        arguments = handle.name
     try:
-        env = dict(os.environ, LC_ALL='C', LANG='C', LC_CTYPE='C')
-        result = subprocess.run([*command, '-config', '', '-charset', 'filename=UTF8', '-@', arguments],
-                                capture_output=True, timeout=600, env=env,
-                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        result = run_exiftool(command, lines, timeout=600)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         return str(exc) or type(exc).__name__
-    finally:
-        os.unlink(arguments)
     if result.returncode:
         errors = [line for line in result.stderr.decode('utf-8', 'replace').splitlines() if line.strip()]
         return (errors[0] if errors else f'ExifTool {result.returncode}')[:200]

@@ -1505,6 +1505,8 @@
  "请先选择要修饰的人脸。": "Elija primero las caras que quiere retocar.",
  "点画面上的编号或上方的编号按钮选择人脸，Ctrl 或 Shift 点击可多选；滑块作用于所选的每张人脸。人像修饰在调色、蒙版与裁切之前作用于原片，人脸位置随工程保存。": "Elija caras haciendo clic en sus números en la foto o en los botones numerados de arriba; Ctrl o Mayús-clic para elegir varias. Los controles actúan sobre cada cara elegida. El retoque de retrato se aplica al original, antes del color, las máscaras y el recorte; las posiciones de las caras se guardan con el proyecto.",
  "缺少人脸模型，请在“帮助 → AI 模型”中下载。": "Faltan los modelos de caras; descárguelos en Ayuda → Modelos de IA.",
+ "人脸模型加载失败，请检查模型后重试。": "No se pudieron cargar los modelos faciales. Compruébalos e inténtalo de nuevo.",
+ "面部关键点检测失败，请重新检测。": "Falló la detección de puntos faciales. Repite la detección.",
  "人脸检测失败：": "Error al detectar caras: ",
  "{count} 张人脸 · 已选 {chosen} 张": "{count} caras · {chosen} elegidas",
  "全部": "Todas",

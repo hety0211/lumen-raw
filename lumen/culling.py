@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -101,7 +102,9 @@ class Faces:
         ort = performance.onnxruntime()
         detector = detector or ai_models.path(DETECTOR)
         landmarks = landmarks or ai_models.path(LANDMARKS)
-        self.detector_path = str(detector)
+        # OpenCV's filename overload uses the Windows ANSI code page. Read once
+        # with Python so a Unicode install or account name cannot hide YuNet.
+        self.detector_data = Path(detector).read_bytes()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.log_severity_level = 3
@@ -112,7 +115,7 @@ class Faces:
     def _detector(self, size):
         detector = getattr(self._local, 'detector', None)
         if detector is None:
-            detector = cv2.FaceDetectorYN.create(self.detector_path, '', size, .7, .3, 50)
+            detector = cv2.FaceDetectorYN.create('onnx', self.detector_data, b'', size, .7, .3, 50)
             self._local.detector = detector
         detector.setInputSize(size)
         return detector
@@ -191,17 +194,21 @@ _faces = None
 _faces_lock = threading.Lock()
 
 
-def faces():
-    """The shared face analyser, or None when its models are missing or fail to load."""
+def faces(*, report_errors=False):
+    """Share a working analyser. Explicit portrait scans can retry a failed background load."""
     global _faces
     with _faces_lock:
-        if _faces is None:
+        if _faces is None or (_faces is False and report_errors):
             try:
                 from . import ai_models
-                _faces = Faces() if ai_models.available(DETECTOR) and ai_models.available(LANDMARKS) else False
+                if not (ai_models.available(DETECTOR) and ai_models.available(LANDMARKS)):
+                    return None
+                _faces = Faces()
             except Exception:
                 log.warning('face models unavailable', exc_info=True)
                 _faces = False
+                if report_errors:
+                    raise
         return _faces or None
 
 

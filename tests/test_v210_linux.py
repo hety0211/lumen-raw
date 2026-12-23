@@ -47,6 +47,16 @@ def test_cuda_loader_links_unversioned_names(tmp_path, monkeypatch):
     library.mkdir(parents=True)
     (library / 'libcudart.so.13').write_bytes(b'')
     (library / 'libcudnn.so.9').write_bytes(b'')
+    # Verify the OS capability before simulating Linux. An ordinary Windows
+    # user may lack SeCreateSymbolicLinkPrivilege even on an NTFS volume.
+    if cuda_env.os.name == 'nt':
+        try:
+            (tmp_path / 'probe').symlink_to(library / 'libcudnn.so.9')
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) != 1314:
+                raise
+            import pytest
+            pytest.skip('Windows account cannot create symbolic links (WinError 1314)')
     monkeypatch.setattr(cuda_env.sys, 'platform', 'linux')
     monkeypatch.setattr(cuda_env.sysconfig, 'get_paths', lambda: {'purelib': str(site)})
     monkeypatch.setattr(cuda_env.sys, 'path', [str(site)])

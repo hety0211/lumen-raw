@@ -1359,6 +1359,8 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.thumbnail_queue.clear()
         if self.cull_window is not None:
             self.cull_window.close()
+        if self.cull_loader is not None:
+            self.cull_loader.shutdown()
         self.library_worker.shutdown(3000)
         self.nl_recorder.cancel()
         self.nl_request+=1

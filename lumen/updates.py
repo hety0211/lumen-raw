@@ -44,7 +44,10 @@ TRUSTED = ('https://github.com/hety0211/lumen-raw/releases/download/',)
 SETTING = 'check_updates'
 FEED_FORMAT = 1
 #: 2.1.2: public keys of the release signing key (its private half stays on the publishing computer).
-FEED_KEYS = ('7093f7608ed06406192a688b698084c78f11aa309b68d74ea7caf857d7646c19',)
+FEED_KEYS = (
+    '7093f7608ed06406192a688b698084c78f11aa309b68d74ea7caf857d7646c19',  # 2.1.2
+    '93c7dac7735862aa02d1f6c5d6a6b925e5459ae96eeceebcb5e18d1c8597ae7a',  # 2.3.4
+)
 #: The feed's detached signature: hex, next to the feed on the release.
 SIGNATURE = '.sig'
 #: The mirrors' download page (Hong Kong), for downloading by hand.

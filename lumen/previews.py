@@ -88,17 +88,14 @@ def exiftool_jpeg(path):
     ExifTool or a JPEG."""
     import json
     import subprocess
-    from .white_balance import exiftool
+    from .white_balance import exiftool, run_exiftool
     command = exiftool()
     if command is None:
         return None
-    env = dict(os.environ, LC_ALL='C', LANG='C', LC_CTYPE='C')
-    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     target = ['--', str(Path(path).resolve())]
     try:
-        result = subprocess.run([*command, '-config', '', '-j', '-n', '-charset', 'filename=UTF8', '-IFD0:Orientation',
-                                 '-JpgFromRawLength', '-PreviewImageLength', '-DefaultCropSize', *target],
-                                capture_output=True, timeout=15, env=env, creationflags=flags)
+        result = run_exiftool(command, ['-j', '-n', '-IFD0:Orientation', '-JpgFromRawLength',
+                                        '-PreviewImageLength', '-DefaultCropSize', *target])
         if result.returncode:
             return None
         tags = json.loads(result.stdout.decode('utf-8'))[0]
@@ -106,9 +103,7 @@ def exiftool_jpeg(path):
         lengths = {name: value for name, value in lengths.items() if isinstance(value, int) and value > 0}
         if not lengths:
             return None
-        result = subprocess.run([*command, '-config', '', '-b', '-charset', 'filename=UTF8',
-                                 '-' + max(lengths, key=lengths.get), *target],
-                                capture_output=True, timeout=30, env=env, creationflags=flags)
+        result = run_exiftool(command, ['-b', '-' + max(lengths, key=lengths.get), *target], timeout=30)
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
         log.info('ExifTool preview of %s unavailable', path, exc_info=True)
         return None

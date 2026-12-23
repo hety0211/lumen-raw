@@ -23,15 +23,27 @@ def exiftool():
     return [perl, str(script)] if perl and script.exists() else None
 
 
+def run_exiftool(command, arguments, timeout=15):
+    """Keep photo and temporary paths off the Windows ANSI command line.
+
+    ExifTool reads one UTF-8 argument per line from stdin.  Keep -config first
+    on argv, and never let a newline in a path or keyword create an option.
+    """
+    lines = [str(arg) for arg in arguments]
+    if any('\n' in arg or '\r' in arg or '\0' in arg for arg in lines):
+        raise ValueError('Invalid line break or NUL in ExifTool argument')
+    return subprocess.run([*command, '-config', '', '-charset', 'filename=UTF8', '-@', '-'],
+                          input=('\n'.join(lines) + '\n').encode('utf-8'), capture_output=True,
+                          timeout=timeout, env=dict(os.environ, LC_ALL='C', LANG='C', LC_CTYPE='C'),
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
 def metadata(path):
     command = exiftool()
     if command is None:
         return {}, tr('未安装元数据读取器')
     try:
-        env = dict(os.environ, LC_ALL='C', LANG='C', LC_CTYPE='C')
-        # -config disables per-user Perl config execution. Absolute filename and --
-        # keep filenames from being interpreted as options. This never writes tags.
-        result = subprocess.run([*command, '-config', '', '-j', '-charset', 'filename=UTF8',
+        result = run_exiftool(command, ['-j',
             '-ColorTemperature#', '-WhiteBalance#', '-Make', '-Model', '-LensMake', '-LensModel', '-Lens', '-LensID',
             '-DateTimeOriginal', '-CreateDate', '-FNumber#', '-ExposureTime#', '-ISO#', '-FocalLength#',
             # 1.5.1: lens profile matching (crop factor, focus distance).
@@ -43,13 +55,11 @@ def metadata(path):
             # and the position the photo was taken at (photo_metadata, the GPS border).
             '-ColorSpace#', '-InteropIndex', '-Composite:GPSLatitude#', '-Composite:GPSLongitude#',
             '-Composite:GPSAltitude#',
-            '--', str(Path(path).resolve())],
-            capture_output=True, timeout=15, env=env,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            '--', str(Path(path).resolve())])
         if result.returncode:
             return {}, tr('元数据读取失败；使用相机白平衡增益')
         return json.loads(result.stdout.decode('utf-8'))[0], ''
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
         return {}, tr('元数据不可用；使用相机白平衡增益')
 
 

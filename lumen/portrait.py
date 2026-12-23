@@ -134,7 +134,12 @@ def detect(rgb, analyser=None):
     """Faces of a display RGB image (uint8, or float 0–1), left to right: ``[{box, points,
     settings}]`` relative to the image.  None when the face models are unavailable."""
     from . import culling
-    analyser = analyser or culling.faces()
+    from .i18n import tr
+    if analyser is None:
+        try:
+            analyser = culling.faces(report_errors=True)
+        except Exception as exc:
+            raise RuntimeError(tr('人脸模型加载失败，请检查模型后重试。')) from exc
     if analyser is None:
         return None
     rgb = np.asarray(rgb)
@@ -143,12 +148,14 @@ def detect(rgb, analyser=None):
     rgb = np.ascontiguousarray(rgb[..., :3])
     h, w = rgb.shape[:2]
     faces = []
+    landmark_error = None
     for found in _candidates(analyser, rgb):
         if max(found[2], found[3]) < MIN_FACE_PIXELS:
             continue
         try:
             points, presence = analyser.landmarks(rgb, found)
-        except Exception:
+        except Exception as exc:
+            landmark_error = exc
             continue
         if presence < .5:
             continue
@@ -157,6 +164,8 @@ def detect(rgb, analyser=None):
                           points=[[round(float(px) / max(1, w - 1), 5), round(float(py) / max(1, h - 1), 5)]
                                   for px, py in points],
                           settings=settings()))
+    if landmark_error is not None and not faces:
+        raise RuntimeError(tr('面部关键点检测失败，请重新检测。')) from landmark_error
     faces.sort(key=lambda f: (f['box'][0], f['box'][1]))
     return faces[:MAX_FACES]
 

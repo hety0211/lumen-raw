@@ -147,6 +147,24 @@ def located(info, path):
     return info
 
 
+def _open_raw(path):
+    """Open and unpack a sensor frame, or return None for the embedded fallback."""
+    import rawpy
+    try:
+        raw = rawpy.imread(str(path))
+    except rawpy.LibRawFileUnsupportedError:
+        return None
+    try:
+        raw.unpack()
+    except (rawpy.LibRawFileUnsupportedError, rawpy.LibRawDataError):
+        raw.close()
+        return None
+    except BaseException:
+        raw.close()
+        raise
+    return raw
+
+
 def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
     """RAW remains linear. Export decodes again at full resolution.
 
@@ -166,20 +184,26 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
         _copy_lens_info(info, path)
     elif path.suffix.lower() in RAW_EXTENSIONS:
         import rawpy
-        tags, warning = white_balance.metadata(path)
-        if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
-            return load_embedded(path, preview_limit, info, (tags, warning))
-        try:
-            opened = rawpy.imread(str(path))
-        except rawpy.LibRawFileUnsupportedError:
-            # 2.3.2: a format LibRaw does not know at all (Sony "Compressed RAW 2", ILCE-7M5).
+        if path.suffix.lower() == '.arw':
+            # Sony: overlap ExifTool startup with unpacking. Keep the metadata
+            # check before opening NEFs, whose HE compression LibRaw cannot read.
+            with ThreadPoolExecutor(1, thread_name_prefix='arw-tags') as reader:
+                metadata = reader.submit(white_balance.metadata, path)
+                opened = _open_raw(path)
+                try:
+                    tags, warning = metadata.result()
+                except BaseException:
+                    if opened is not None:
+                        opened.close()
+                    raise
+        else:
+            tags, warning = white_balance.metadata(path)
+            if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
+                return load_embedded(path, preview_limit, info, (tags, warning))
+            opened = _open_raw(path)
+        if opened is None:
             return load_embedded(path, preview_limit, info, (tags, warning), known=False)
         with opened as raw:
-            try:
-                raw.unpack()
-            except (rawpy.LibRawFileUnsupportedError, rawpy.LibRawDataError):
-                # Not recognised from the metadata: an unsupported compression or damaged sensor data.
-                return load_embedded(path, preview_limit, info, (tags, warning), known=False)
             # 2.3.2: before postprocess, which changes ``raw.sizes`` of a half-size decode.
             area, flip = picture_area(raw, path), raw.sizes.flip
             info['width'], info['height'] = raw_size(raw, path)
@@ -719,7 +743,13 @@ class Backend:
 
     def _gpu(self, kind, image, inputs):
         try:
-            return self._run_graph(kind, image, inputs)
+            result = self._run_graph(kind, image, inputs)
+            # A driver can return invalid floats without failing the call. Never
+            # let them become black pixels during the integer conversion.
+            for row in range(0, len(result), 512):
+                if not np.isfinite(result[row:row + 512]).all():
+                    raise FloatingPointError(f'{kind}: non-finite GPU output')
+            return result
         except Exception as exc:
             log.exception('GPU graph %s failed', kind)
             self._disable_gpu(tr('{gpu_label} 运行失败，自动回退 CPU：', gpu_label=self.gpu_label) + str(exc)[:120])
@@ -778,6 +808,28 @@ class Backend:
                 return result
         return cpu_color_stage(image, edits)
 
+    @staticmethod
+    def _lost_shadows(image, result, edits, spec):
+        """Confirm suspicious black areas against the actual CPU pointwise pipeline.
+
+        Only sample the independent-pixel case. A spatial tone context cannot be
+        reproduced on scattered pixels. Keep genuine blacks and deliberate edits.
+        """
+        if spec.context is not None or tone.needs_context(edits['adjustments']):
+            return False
+        sample = result[::8, ::8]
+        black = (sample[..., 0] == 0) & (sample[..., 1] == 0) & (sample[..., 2] == 0)
+        if not black.any():
+            return False
+        source = image[::8, ::8][black]
+        source = source[color.luminance(source) > .0001]
+        if not len(source):
+            return False
+        # Bounded even when a whole exposure was intentionally taken to black.
+        check = source[::max(1, (len(source) + 255) // 256)][None]
+        reference = color_stage(tone.tonal(check, edits['adjustments'], spec), edits)
+        return bool(reference.max() > 2 / 255)
+
     def fused(self, image, edits, spec=None):
         """Tonal + color in one GPU pass; only valid without spatial detail tools."""
         a = edits['adjustments']
@@ -786,7 +838,10 @@ class Backend:
                 inputs = dict(gpu_graphs.tonal2_inputs(a, spec, image.shape), **gpu_graphs.color2_inputs(edits))
                 result = self._gpu('fused2lab' if gpu_graphs.lab_stage(edits) else 'fused2', image, inputs)
                 if result is not None:
-                    return result
+                    if not self._lost_shadows(image, result, edits, spec):
+                        return result
+                    self._disable_gpu(tr('{gpu_label} 运行失败，自动回退 CPU：', gpu_label=self.gpu_label)
+                                      + 'GPU/CPU shadow mismatch')
             return cpu_color_stage(self.tonal(image, a, spec), edits)
         if self.gpu_pointwise:
             inputs = dict(gpu_graphs.tonal_inputs(a), **gpu_graphs.color_inputs(edits))

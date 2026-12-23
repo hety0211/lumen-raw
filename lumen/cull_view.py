@@ -15,6 +15,7 @@ from __future__ import annotations
 import collections
 import json
 import logging
+import os
 import threading
 
 import numpy as np
@@ -43,13 +44,13 @@ def qimage_of(array):
 
 
 class _Signals(QObject):
-    loaded = Signal(str, QImage, bool)
+    loaded = Signal(str, QImage, bool, object)
 
 
 class _Load(QRunnable):
-    def __init__(self, loader, path, full):
+    def __init__(self, loader, path, full, ticket):
         super().__init__()
-        self.loader, self.path, self.full = loader, path, full
+        self.loader, self.path, self.full, self.ticket = loader, path, full, ticket
 
     def run(self):
         try:
@@ -61,7 +62,7 @@ class _Load(QRunnable):
         except Exception:
             log.warning('culling view of %s failed', self.path, exc_info=True)
             image = QImage()
-        self.loader.signals.loaded.emit(self.path, image, self.full)
+        self.loader.signals.loaded.emit(self.path, image, self.full, self.ticket)
 
 
 def full_view(path):
@@ -89,46 +90,80 @@ class ViewLoader(QObject):
         self.cache = cache
         self.views = collections.OrderedDict()
         self.full = collections.OrderedDict()
-        self.pending = set()
+        self.pending = {}
         self.signals = _Signals()
         self.signals.loaded.connect(self._loaded)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
 
+    @staticmethod
+    def _stamp(path):
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return None
+        return stat.st_size, stat.st_mtime_ns, stat.st_ino
+
     def image(self, path, full=False):
-        if full and path in self.full:
-            self.full.move_to_end(path)
-            return self.full[path]
-        image = self.views.get(path)
-        if image is not None:
-            self.views.move_to_end(path)
-        self.request(path, full)
-        return image
+        # A fitted preview is not a 100% view. The pane draws it with the
+        # correct scale while the full-size request is outstanding.
+        return self.request(path, full)
 
     def request(self, path, full=False, front=True):
-        if (path, full) in self.pending or (full and path in self.full) or (not full and path in self.views):
-            return
-        self.pending.add((path, full))
-        self.pool.start(_Load(self, path, full), 1 if front else 0)
+        stamp = self._stamp(path)
+        key = path, full
+        cache = self.full if full else self.views
+        if path in cache:
+            old, image = cache[path]
+            if stamp == old:
+                cache.move_to_end(path)
+                return image
+            del cache[path]
+        if stamp is None:
+            self.pending.pop(key, None)
+            return None
+        ticket = self.pending.get(key)
+        if ticket is None or ticket[0] != stamp:
+            # A new object also distinguishes requests for an unchanged file
+            # started on opposite sides of a clear or window close.
+            ticket = (stamp, object())
+            self.pending[key] = ticket
+            self.pool.start(_Load(self, path, full, ticket), 1 if front else 0)
+        return None
 
-    def _loaded(self, path, image, full):
-        self.pending.discard((path, full))
+    def _loaded(self, path, image, full, ticket):
+        key = path, full
+        if self.pending.get(key) is not ticket:
+            return
+        del self.pending[key]
+        if self._stamp(path) != ticket[0]:
+            self.loaded.emit(path)  # Let a visible pane request the replacement.
+            return
         if image.isNull():
             return
-        if full:
-            self.full[path] = image
-            self.full.move_to_end(path)
-            while len(self.full) > FULL:
-                self.full.popitem(last=False)
-        else:
-            self.views[path] = image
-            self.views.move_to_end(path)
-            while len(self.views) > VIEWS:
-                self.views.popitem(last=False)
+        cache = self.full if full else self.views
+        cache[path] = (ticket[0], image)
+        while len(cache) > (FULL if full else VIEWS):
+            cache.popitem(last=False)
         self.loaded.emit(path)
 
-    def shutdown(self):
+    def pause(self):
+        """Cancel queued reads. Keep just the most recent views for reopening."""
         self.pool.clear()
+        self.pending.clear()
+        for cache, limit in ((self.views, 3), (self.full, 1)):
+            while len(cache) > limit:
+                cache.popitem(last=False)
+        if self.full and next(iter(self.full.values()))[1].sizeInBytes() > 128 * 1024**2:
+            self.full.clear()
+
+    def clear(self):
+        self.pause()
+        self.views.clear()
+        self.full.clear()
+
+    def shutdown(self):
+        self.clear()
         self.pool.waitForDone(3000)
 
 
@@ -266,7 +301,9 @@ class CullWindow(QWidget):
         self.active_right = False
         self.advance = False
         self.show_faces = True
-        self.loader = ViewLoader(window.previews, self)
+        if getattr(window, 'cull_loader', None) is None:
+            window.cull_loader = ViewLoader(window.previews, window)
+        self.loader = window.cull_loader
         self.loader.loaded.connect(self.view_loaded)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -411,8 +448,10 @@ class CullWindow(QWidget):
     def show_current(self):
         # The zoom and position stay when moving on, to check focus frame after frame.
         self.left.set_row(self.current_row())
+        self.loader.request(self.current_row()['path'])
         if self.compare:
             self.right.set_row(self.rows[self.paths[self.candidate]])
+            self.loader.request(self.rows[self.paths[self.candidate]]['path'])
         for pane in (self.left, self.right):
             if pane.zoomed and pane.row is not None and pane.isVisible():
                 self.loader.request(pane.row['path'], True)
@@ -590,7 +629,8 @@ class CullWindow(QWidget):
                 self.window.open_path(path)
 
     def closeEvent(self, event):
-        self.loader.shutdown()
+        self.loader.loaded.disconnect(self.view_loaded)
+        self.loader.pause()
         path = self.target_row()['path'] if self.paths else ''
         super().closeEvent(event)
         self.closed.emit(path)

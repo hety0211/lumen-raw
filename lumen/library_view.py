@@ -826,6 +826,7 @@ class LibraryModeMixin:
         self.library_indexed = False
         self.library_worker.parts = analysis_parts()
         self.cull_window = None
+        self.cull_loader = None
         try:
             size = int(i18n.setting(SETTING_SIZE, str(THUMB_DEFAULT)))
         except (TypeError, ValueError):
@@ -1536,6 +1537,8 @@ class LibraryModeMixin:
 
     def rescan_folder(self, folder_id):
         added, missing, refreshed = self.library_db.rescan(folder_id)
+        if self.cull_loader is not None:
+            self.cull_loader.clear()
         if refreshed:           # 2.0.1: changed by another program: new thumbnails too
             self.thumb_images.forget([r['path'] for r in self.library_db.rows(('ids', refreshed))])
         self.library_worker.want_index()
@@ -1625,6 +1628,8 @@ class LibraryModeMixin:
     def clear_preview_cache(self):
         size = self.previews.total_bytes()
         self.previews.clear()
+        if self.cull_loader is not None:
+            self.cull_loader.clear()
         self.thumb_images.forget()
         self.statusBar().showMessage(tr('已清空预览缓存（{size}）', size=size_text(size)))
         self.library_model.refresh_all()

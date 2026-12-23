@@ -21,7 +21,6 @@ import logging
 import os
 import re
 import sqlite3
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -211,13 +210,7 @@ def read_tags(paths):
         if found:
             sidecars[str(found[0])] = name
     files = names + list(sidecars)
-    with tempfile.NamedTemporaryFile('w', suffix='.args', delete=False, encoding='utf-8') as handle:
-        handle.write('\n'.join(['-j', '-fast', '-charset', 'filename=UTF8', *TAGS, '--', *files]))
-        arguments = handle.name
-    try:
-        output = _run(['-charset', 'filename=UTF8', '-@', arguments], timeout=max(60, len(files)))
-    finally:
-        os.unlink(arguments)
+    output = _run(['-j', '-fast', *TAGS, '--', *files], timeout=max(60, len(files)))
     try:
         records = json.loads(output.stdout.decode('utf-8') or '[]')
     except ValueError:

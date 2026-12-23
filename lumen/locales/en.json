@@ -1505,6 +1505,8 @@
  "请先选择要修饰的人脸。": "Choose the faces to retouch first.",
  "点画面上的编号或上方的编号按钮选择人脸，Ctrl 或 Shift 点击可多选；滑块作用于所选的每张人脸。人像修饰在调色、蒙版与裁切之前作用于原片，人脸位置随工程保存。": "Choose faces by clicking their numbers on the photo or the number buttons above; Ctrl- or Shift-click to choose several. The sliders act on every chosen face. Portrait retouching works on the original, before color, masks and crop; face positions are saved with the project.",
  "缺少人脸模型，请在“帮助 → AI 模型”中下载。": "The face models are missing; download them in Help → AI Models.",
+ "人脸模型加载失败，请检查模型后重试。": "Could not load the face models. Check the models and try again.",
+ "面部关键点检测失败，请重新检测。": "Facial landmark detection failed. Run detection again.",
  "人脸检测失败：": "Face detection failed: ",
  "{count} 张人脸 · 已选 {chosen} 张": "{count} faces · {chosen} chosen",
  "全部": "All",
