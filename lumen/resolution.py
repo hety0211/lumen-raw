@@ -20,6 +20,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 from . import develop, engine, lens, viewport
+from .interaction import constrained, MIB
 from .scheduler import Activity as A
 from .i18n import tr
 
@@ -38,6 +39,7 @@ class ResolutionMixin:
         self.detail_source = None
         self.tiles = viewport.TileStore()
         self.detail_request = None
+        self.pan_priority = False
         self.document_token = 0
         self._original = (None, None)
         self._reference = (None, None)
@@ -52,6 +54,14 @@ class ResolutionMixin:
         return self.detail_source.full if self.detail_source is not None else None
 
     def reset_resolution(self):
+        self.live.cancel()
+        self.live.low = constrained()
+        self.pan_priority = False
+        low = self.live.low
+        self.tile_budget = 64 * MIB if low else viewport.CACHE_BYTES
+        self.tiles.max_bytes = self.tile_budget
+        self.previews.memory_items = 2 if low else 6
+        self.render_cache = engine.RenderCache(96 * MIB, 24 * MIB) if low else engine.RenderCache()
         self.document_token += 1
         self.cancel_detail()
         self.detail_source = None
@@ -152,16 +162,34 @@ class ResolutionMixin:
         if view is None:
             self.canvas.set_detail(None)
             return
+        # Keep the working set large enough for the visible layers, even on a 4K split view.
+        visible_budget = len(view.tiles) * len(self.wanted_kinds()) * 3 * viewport.TILE ** 2 * 4
+        self.tiles.max_bytes = max(self.tile_budget, visible_budget)
         main = 'original' if self.comparing else 'edited'
         before = self.tiles.layer('original', keys['original'], view.level) \
             if self.split_check.isChecked() and not self.comparing else None
         self.canvas.set_detail(viewport.DetailLayer(view.size, self.tiles.layer(main, keys[main], view.level), before))
         if self.missing_detail(view, keys) and (restart or not self.detail_timer.isActive()):
-            self.detail_timer.start(220)
+            self.detail_timer.start(850 if self.defer_fit() else 220)
+
+    def defer_fit(self):
+        return (self.canvas.zoom <= 1. and self.full_source is None and
+                self.live.mode != 'quality' and (self.live.low or self.live.busy or self.live.mode == 'fast'))
 
     def viewport_changed(self):
         if self.source is not None:
+            if self.canvas.draft is not None and self.canvas.draft[2] is not None:
+                self.canvas.clear_draft()
+            if self.canvas.pan is not None or self.canvas.zoom != 1.:
+                self.live.pause()
             self.refresh_detail(restart=True)
+
+    def finish_pan(self):
+        if self.source is None or self.full_source is None or not self.missing_detail():
+            return
+        self.pan_priority = True
+        self.detail_timer.stop()
+        self.detail_timer.start(0)
 
     def cancel_detail(self):
         if self.detail_request is not None:
@@ -187,6 +215,11 @@ class ResolutionMixin:
     def request_detail(self):
         if self.source is None or self.work.busy(A.LOADING, A.EXPORTING, A.AI) or self.closing:
             return
+        if self.live.active is not None or self.canvas.pan is not None:
+            return
+        if self.defer_fit() and (self.live.busy or self.render_running or self.timer.isActive()):
+            self.detail_timer.start(500)
+            return
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton and not self.compare.isDown():
             # Dragging a slider, curve, wheel or the image: render after the button is released.
             self.detail_timer.start(150)
@@ -197,6 +230,7 @@ class ResolutionMixin:
         keys = self.detail_keys()
         missing = self.missing_detail(view, keys)
         if not missing:
+            self.pan_priority = False
             return
         kind, key, tiles = missing[0]
         a = self.edits['adjustments']
@@ -204,7 +238,11 @@ class ResolutionMixin:
                                       (self.info['width'], self.info['height'])), view.level)[::-1]
         margin = engine.spatial_margin(a, shape) + max([engine.spatial_margin(m['adjustments'], shape)
                                                         for m in self.edits['masks'] if m['enabled']], default=0)
-        rects = viewport.group(tiles, viewport.CHUNK_TILES if margin <= 32 else None)
+        if self.pan_priority and len(tiles) > 4 and margin <= 32:
+            rects = [(x, y, x + 1, y + 1) for x, y in tiles]
+        else:
+            rects = viewport.group(tiles, viewport.CHUNK_TILES if margin <= 32 else None)
+        self.pan_priority = False
         cx = np.mean([t[0] for t in view.tiles]) + .5
         cy = np.mean([t[1] for t in view.tiles]) + .5
         rect = min(rects, key=lambda r: ((r[0] + r[2]) / 2 - cx) ** 2 + ((r[1] + r[3]) / 2 - cy) ** 2)

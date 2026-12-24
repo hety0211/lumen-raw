@@ -10,13 +10,15 @@ from lumen.watermark_dialog import WatermarkDialog
 from lumen import engine
 
 
-def test_no_photo_tabs_and_dialogs_browse_without_editing(app):
+def test_no_photo_tabs_allow_rehearsal_but_dialogs_cannot_run(app):
     w=MainWindow();w.show();before=copy.deepcopy(w.edits)
     for i in range(w.tabs.count()):
         w.tabs.setCurrentIndex(i);QTest.qWait(5)
         assert w.tabs.currentIndex()==i and w.tabs.tabBar().isEnabled()
-        assert w.tabs.widget(i).isEnabled() and not w.tabs.widget(i).widget().isEnabled()
-    assert not w.controls['exposure'].isEnabled() and not w.backend_combo.isEnabled()
+        assert w.tabs.widget(i).isEnabled()
+        assert w.tabs.widget(i).widget().isEnabled() == (w.tab_keys[i] in ('basic','color','details','masks','effects','retouch'))
+    assert w.controls['exposure'].isEnabled() and not w.backend_combo.isEnabled()
+    assert not w.menu_export.isEnabled() and not any(b.isEnabled() for b in w.ai_mask_buttons)
     dialog=WatermarkDialog(w);dialog.show()
     assert not dialog.form_box.isEnabled();dialog.reject()
     for kind in ('super','denoise'):

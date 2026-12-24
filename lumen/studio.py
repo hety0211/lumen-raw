@@ -252,10 +252,10 @@ class StudioMixin:
         self.clear_preset_selection()
         self.fill_presets()
 
-    def update_navigator(self):
+    def update_navigator(self, thumbnail=None):
         if self.rendered is None:
             return
-        pix = QPixmap.fromImage(qimage(engine.crop_rotate(self.rendered, self.edits)))
+        pix = QPixmap.fromImage(thumbnail if thumbnail is not None else qimage(engine.crop_rotate(self.rendered, self.edits)))
         self.navigator.setPixmap(pix.scaled(max(150, self.navigator.width()), 116,
             Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         if self.info:
@@ -310,25 +310,8 @@ class StudioMixin:
             return
         look = self.presets[index]['look']
         amount = self.preset_amount.spin.value() if self.active_preset == index else 100
-        self.commit()
-        self.stash_document()
-        count = 0
-        for item in self.filmstrip.selectedItems():
-            path = item.data(Qt.ItemDataRole.UserRole)
-            if path == self.source_path:
-                self.edits = model.apply_look(self.edits, look, amount)
-                self.refresh()
-                self.changed()
-                self.commit()
-            else:
-                document = self.documents[path]
-                before = copy.deepcopy(document['edits'])
-                document['edits'] = model.apply_look(before, look, amount)
-                history = document.setdefault('history', model.History(before))
-                history.push(document['edits'])
-                item.setText(Path(path).name + ' •')
-            count += 1
-        self.statusBar().showMessage(tr('已将“{name}”套用到 {count} 张照片', name=self.presets[index]['name'], count=count))
+        return self.apply_batch(lambda edits: model.apply_look(edits, look, amount),
+                                self.presets[index]['name'])
 
     def import_preset(self):
         paths, _ = QFileDialog.getOpenFileNames(

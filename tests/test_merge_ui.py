@@ -38,7 +38,9 @@ def test_delete_preserves_files_and_empty_album_persists(window,tmp_path):
     album=tmp_path/'图集.lumenalbum';assert w.save_album(path=str(album))
     w.remove_selected();assert not w.documents and w.source is None and w.canvas.image is None
     assert original.read_bytes()==content and w.library_structure_dirty
-    assert not w.controls['exposure'].isEnabled() and w.tabs.tabBar().isEnabled()
+    assert w.controls['exposure'].isEnabled() and w.tabs.tabBar().isEnabled()
+    w.controls['exposure'].spin.setValue(.5)
+    assert not w.documents and not w.menu_export.isEnabled()
     assert w.save_album(path=str(album));assert json.loads(album.read_text())['documents']==[]
     w.open_album(str(album));idle(w);assert not w.documents and not w.test_messages
 

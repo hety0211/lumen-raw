@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, 
 from . import model, engine, host, catalog
 from .scheduler import Activity as A
 from .widgets import photo_icon, qimage
+from .batch_edits import BatchMixin
 from .i18n import tr
 
 #: Largest album file (1.7.0: fine AI masks; 128 MB before).
@@ -50,8 +51,10 @@ def thumbnail(path):
     return np.asarray(pic,np.float32)/255
 
 
-class LibraryMixin:
+class LibraryMixin(BatchMixin):
     def init_library(self):
+        self.init_batches()
+        self.work.changed.connect(self.update_batch_actions)
         self.documents={}
         self.album_path=''
         self.thumbnail_queue=[]
@@ -72,7 +75,8 @@ class LibraryMixin:
         # 1.6.0: ratings, flags, colour labels and filters (rating.RatingMixin).
         self.build_rating_controls(row)
         row.addStretch()
-        self.sync_button=self.button(tr('将当前调色套用到选中照片'),self.sync_look,True)
+        self.sync_button=self.button(tr('同步设置')+'…', self.choose_sync, True)
+        self.sync_button.setToolTip(tr('将当前调色套用到选中照片'))
         row.addWidget(self.sync_button)
         layout.addLayout(row)
         self.filmstrip=QListWidget()
@@ -122,7 +126,7 @@ class LibraryMixin:
         self.next_film_thumbnails()
 
     def next_film_thumbnails(self):
-        if not self.thumbnail_queue or not self.work.can_start(A.THUMBNAILS):
+        if self.live.busy or not self.thumbnail_queue or not self.work.can_start(A.THUMBNAILS):
             return
         self.work.begin(A.THUMBNAILS)
         batch=self.thumbnail_queue[:4]
@@ -148,7 +152,7 @@ class LibraryMixin:
         def fail(_):
             self.work.end(A.THUMBNAILS)
             self.next_film_thumbnails()
-        self.job(work,ready,fail)
+        self.job(work,ready,fail,priority=-2)
 
     def film_item(self,path):
         for i in range(self.filmstrip.count()):
@@ -161,7 +165,7 @@ class LibraryMixin:
         item=self.film_item(self.source_path)
         if item is None:return
         row=self.filmstrip.row(item);paths=[]
-        for step in (1,2,-1):
+        for step in ((1,) if self.live.low else (1,2,-1)):
             index=row+step
             while 0<=index<self.filmstrip.count() and self.filmstrip.item(index).isHidden():index+=1 if step>0 else -1
             if 0<=index<self.filmstrip.count():
@@ -357,6 +361,11 @@ class LibraryMixin:
             if item:self.filmstrip.takeItem(self.filmstrip.row(item))
             self.documents.pop(path,None)
         self.thumbnail_queue=[p for p in self.thumbnail_queue if p not in paths]
+        removed=set(paths)
+        self.batch_undo=[b for b in self.batch_undo if removed.isdisjoint(b[1])]
+        self.batch_redo=[b for b in self.batch_redo if removed.isdisjoint(b[1])]
+        self.batch_focus=None
+        self.update_batch_actions()
         self.library_structure_dirty=True;self.state_label.setText(tr('图集列表尚未保存'));self.update_library_status();self.refresh_access()
         if removing_current:
             available=next((p for p in self.documents if Path(p).is_file()),None)
@@ -396,28 +405,9 @@ class LibraryMixin:
         if not hasattr(self,'filmstrip'):return
         count=len(self.filmstrip.selectedItems())
         self.library_count.setText(tr('选片集 · {n_items} 张 / 已选 {count} 张', n_items=len(self.documents), count=count))
-        self.sync_button.setEnabled(self.source is not None and count>0 and not self.loading)
+        target = any(i.data(Qt.ItemDataRole.UserRole) != self.source_path for i in self.filmstrip.selectedItems())
+        self.sync_button.setEnabled(self.source is not None and target and not self.work.busy())
         self.update_rating_bar()
-
-    def sync_look(self):
-        if self.source is None or self.loading:return
-        self.commit()
-        self.stash_document()
-        look=model.copy_look(self.edits)
-        count=0
-        for item in self.filmstrip.selectedItems():
-            path=item.data(Qt.ItemDataRole.UserRole)
-            if path==self.source_path:continue
-            document=self.documents[path]
-            before=copy.deepcopy(document['edits'])
-            document['edits']=model.apply_look(before,look)
-            document['edits']['process']=self.edits.get('process',1)  # 1.6.0: the look's process version too
-            self.sync_lens(document['edits'])
-            history=document.setdefault('history',model.History(before))
-            history.push(document['edits'])
-            item.setText(Path(path).name+' •')
-            count+=1
-        self.statusBar().showMessage(tr('已套用到 {count} 张照片 · 保留各自裁切、蒙版、修复与相机显影基准', count=count))
 
     def save_album(self,checked=False,path=None):
         if self.removal_busy():return False
@@ -478,6 +468,8 @@ class LibraryMixin:
             available=[p for p in records if Path(p).exists()]
             if records and not available:raise ValueError(tr('选片集的原片均已移动或存储设备未连接。'))
             self.restore_album_ratings(ratings)
+            self.init_batches()
+            self.update_batch_actions()
             self.source_path='';self.source=None
             self.documents={};self.filmstrip.clear();self.thumbnail_queue=[]
             self.add_documents(records)

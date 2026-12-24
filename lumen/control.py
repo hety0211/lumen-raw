@@ -267,7 +267,7 @@ class WindowContext(commands.Context):
         def run():
             w = self.window
             if path == w.source_path and w.source is not None:
-                w.undo(delta)
+                w.undo(delta, batch=False)
                 return copy.deepcopy(w.edits)
             document = w.documents[path]
             history = document.setdefault('history', model.History(document['edits']))

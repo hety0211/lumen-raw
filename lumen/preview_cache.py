@@ -120,6 +120,7 @@ class PreviewCache:
         self.limit = (limit_mb() if limit is None else limit) * 1024 * 1024
         self._lock = threading.RLock()
         self._db = None
+        self.memory_items = MEMORY_ITEMS
         self._memory = collections.OrderedDict()
         self._inflight = {}
         self._writer = ThreadPoolExecutor(1, thread_name_prefix='preview-cache-write')
@@ -275,7 +276,7 @@ class PreviewCache:
         with self._lock:
             self._memory[key] = value
             self._memory.move_to_end(key)
-            while len(self._memory) > MEMORY_ITEMS:
+            while len(self._memory) > self.memory_items:
                 self._memory.popitem(last=False)
 
     def cached(self, path):

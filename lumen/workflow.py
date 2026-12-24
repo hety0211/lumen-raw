@@ -17,6 +17,8 @@ class WorkflowMixin:
         self.menu_album=file.addAction(tr('保存选片集'),self.save_album)
         self.menu_export=file.addAction(tr('导出成片…'),self.export)
         photo=menu.addMenu(tr('照片'))
+        self.build_batch_menu(photo)
+        photo.addSeparator()
         photo.addAction(tr('AI 超分辨率…'),lambda:self.open_ai('super'))
         photo.addAction(tr('AI 去杂色…'),lambda:self.open_ai('denoise'))
         photo.addAction(tr('延时摄影视频…'),self.make_timelapse)
@@ -31,6 +33,7 @@ class WorkflowMixin:
         view.addSeparator()
         for i in range(self.tabs.count()):view.addAction(self.tabs.tabText(i),lambda checked=False,index=i:(self.set_mode('develop'),self.tabs.setCurrentIndex(index)))
         view.addSeparator()
+        self.live.menu(view)
         self.build_appearance_menu(view)
         self.build_library_menu(menu)
         self.build_language_menu(menu)
@@ -118,7 +121,15 @@ class WorkflowMixin:
         # The tab bar and scroll areas remain operable even without an image.
         active=self.source is not None and not self.work.busy(A.LOADING, A.AI)
         self.tabs.setEnabled(True)
-        for index in range(self.tabs.count()):self.tabs.widget(index).widget().setEnabled(active)
+        sandbox = self.source is None and not self.work.busy(A.LOADING, A.AI)
+        for index, name in enumerate(self.tab_keys):
+            trial = sandbox and name in ('basic', 'color', 'masks', 'effects', 'details', 'retouch')
+            self.tabs.widget(index).widget().setEnabled(active or trial)
+        for button in self.ai_mask_buttons:
+            button.setEnabled(active and not self.work.active(A.SELECTION))
+        self.lens_section.setEnabled(active)
+        self.develop_combo.setEnabled(active)
+        self.fine_mask_check.setEnabled(active)
         self.backend_combo.setEnabled(active)
         self.menu_save.setEnabled(active);self.menu_export.setEnabled(active and not self.work.busy(A.EXPORTING))
         self.menu_album.setEnabled((bool(self.documents) or self.library_structure_dirty) and not self.work.busy(A.AI))

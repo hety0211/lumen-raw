@@ -21,7 +21,9 @@ def run(destination,primary,others):
         w=MainWindow();w.show();app.processEvents()
         for i in range(w.tabs.count()):
             w.tabs.setCurrentIndex(i);app.processEvents()
-            assert w.tabs.tabBar().isEnabled() and not w.tabs.widget(i).widget().isEnabled()
+            assert w.tabs.tabBar().isEnabled()
+        from .diagnostics import try_empty_controls, verify_empty_reset
+        try_empty_controls(w)
         w.show_tab('details');w.grab().save(str(out/'empty-browse.png'))
         def settle(timeout=300):
             end=time.monotonic()+timeout
@@ -31,6 +33,8 @@ def run(destination,primary,others):
             app.processEvents()
             if errors:raise RuntimeError('; '.join(errors))
         w.import_paths(paths);settle()
+        verify_empty_reset(w)
+        report['empty_reset']=True
         brands=[]
         for path in paths:
             w.open_path(path);settle()

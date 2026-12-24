@@ -9,6 +9,7 @@ Two process versions render a recipe (``edits['process']``, 1.6.0):
   (``color``).
 """
 from __future__ import annotations
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -565,12 +566,28 @@ _strip_pool = None
 _strip_lock = threading.Lock()
 
 
+_interactive = threading.local()
+
+
+@contextmanager
+def interactive_strips():
+    # Only a disposable slider preview may use smaller work units. Parallel exports,
+    # full renders and tile workers keep the existing boundaries and rounding.
+    previous = getattr(_interactive, 'active', False)
+    _interactive.active = True
+    try:
+        yield
+    finally:
+        _interactive.active = previous
+
+
 def in_strips(image, stage):
     """``stage(block, y0, y1)`` over row strips of ``image`` on the CPU threads, stacked again;
     for a pointwise stage the same values as ``stage(image, 0, height)``."""
     global _strip_pool
     h, w = image.shape[:2]
-    count = min(performance.THREADS, h, h * w // STRIP_PIXELS)
+    minimum = 32768 if getattr(_interactive, 'active', False) else STRIP_PIXELS
+    count = min(performance.THREADS, h, h * w // minimum)
     if count < 2 or threading.current_thread().name.startswith(_STRIP_THREAD):
         return stage(image, 0, h)
     with _strip_lock:

@@ -787,10 +787,10 @@ class LibraryModeMixin:
             self.library_db = library_db.LibraryDB(Path(tempfile.mkdtemp(prefix='lumen-library-')) / 'library.db')
             QTimer.singleShot(0, self, lambda: QMessageBox.warning(self, 'LUMEN RAW', note))
         self.previews = preview_cache.default()
-        self.previews.paused = lambda: self.work.busy(A.AI, A.EXPORTING)
+        self.previews.paused = lambda: self.live.busy or self.work.busy(A.AI, A.EXPORTING)
         from .library_tasks import LibraryWorker
         self.library_worker = LibraryWorker(self.library_db, self.previews, self.catalog,
-                                            paused=lambda: self.work.busy(A.AI, A.EXPORTING), parent=self)
+                                            paused=lambda: self.live.busy or self.work.busy(A.AI, A.EXPORTING), parent=self)
         self.thumb_images = ThumbnailImages(self.library_worker, self)
         self.library_relay = _Relay(self)
         self.library_relay.library.connect(self.library_changed)

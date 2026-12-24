@@ -1,5 +1,21 @@
 # 更新记录
 
+## 2.3.5 · 2026-12-24 · Windows
+
+- **拖动调色。** 拖动曝光、冷暖、饱和度、曲线和色轮时先显示临时预览。计算繁忙时合并等待中的参数，松手用完整显影流程重算。可在「查看 → 交互预览」选择自动、优先流畅或优先画质。临时画面可能偏软，检查锐化和降噪请等 100% 细节就绪。工程格式仍为 9，导出不读取临时画面。
+- **平移和内存。** 在已解码的原片上平移后立即补齐画面。缺块多时优先显示靠近视野中心的新细节。操作期间暂缓图片预取和图库分析，内存紧张时缩小缓存。
+- **同步设置。** 在底部选片集用 Ctrl 或 Shift 多选，点「同步设置…」。默认只同步风格，可选曝光、白平衡微调、曲线、镜头校正等 13 组参数，可记住选择。各自的构图、相机白平衡基准、取样、人像、修复与蒙版都会保留。
+- **整组回退。** 同步或批量套用预设后按 Ctrl+Z 撤销整组，Ctrl+Shift+Z 重做。切换照片后也可从「照片」菜单操作，快捷键为 Ctrl+Alt+Z 与 Ctrl+Alt+Shift+Z。批量历史限当前选片集会话，最多 30 组。后续单张编辑有冲突时先撤销该编辑，再回退整组。
+- **空画布试调。** 可以先试滑块、色轮与手动蒙版。首次成功打开照片后丢弃这些尝试，已有工程和选片集按保存状态打开。自动识别需要照片。
+
+### English
+
+- During slider, curve and color wheel drags, show a temporary preview that adapts to rendering speed. Choose Auto, Prefer speed or Prefer quality in View → Interactive preview. Release to refresh at full preview quality. Export uses the original processing pipeline.
+- Prioritize visible detail after a pan, pause background work during interaction and shrink caches under memory pressure.
+- Choose among 13 groups in Sync settings. Style only preserves individual exposure and white balance. Cropping, masks, portrait work and repairs stay with each photo.
+- Undo or redo a sync or batch preset from the Photo menu. Up to 30 operations are kept in the current session. Newer edits are protected.
+- Try sliders and manual masks in the empty editor. The first successful open clears trial adjustments and respects existing projects.
+
 ## 2.3.4 · 2026-12-23 · Windows
 
 - 修复 Windows 中文文件名、上级目录和临时目录导致的 EXIF 信息缺失。图库、显影、水印、XMP 读写、导出和内嵌 JPEG 读取统一使用 UTF-8 路径。

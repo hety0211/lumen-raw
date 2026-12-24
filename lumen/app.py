@@ -31,6 +31,8 @@ from .crop_tool import CropMixin
 from .portrait_panel import PortraitMixin
 from . import geometry, develop, watermark
 from . import performance
+from .interaction import Interaction
+from .widgets import qimage, clipping_image
 from .exposure_curve import ExposureCurve
 from .watermark_dialog import WatermarkEditor
 from .i18n import tr
@@ -197,6 +199,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.init_crop()
         self.init_portrait()
         self.init_studio()
+        self.live = Interaction(self)
         self.init_resolution()
         self.init_library()
         self.init_rating()
@@ -204,6 +207,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.init_library_mode()
         self.init_natural_language()
         self.build_ui()
+        self.live.install()
         self.shortcuts()
         # 1.6.0: local control channel for lumen-cli and MCP agents.
         self.init_agents()
@@ -284,6 +288,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.canvas.dropped.connect(self.open_path)
         self.canvas.files_dropped.connect(self.import_paths)
         self.canvas.viewport_changed.connect(self.viewport_changed)
+        self.canvas.pan_finished.connect(self.finish_pan)
         self.canvas.geometry_changed.connect(self.geometry_changed)
         self.canvas.stroke_finished.connect(self.stroke_finished)
         self.canvas.sampled.connect(self.pick_wb)
@@ -526,7 +531,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.statusBar().showMessage(tr('拍摄位置已写入照片的 XMP 附属文件'),5000)
 
     def exposure_curve_changed(self,values,points):
-        if self.refreshing or self.source is None:return
+        if self.refreshing:return
         for key in ('exposure','blacks','shadows','highlights','whites'):
             self.edits['adjustments'][key]=values[key]
             self.controls[key].setValue(values[key])
@@ -685,6 +690,8 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.statusBar().showMessage(tr('请等待当前读取／导出完成。'))
             return
         self.set_mode('develop')
+        self.batch_focus = None
+        self.commit()
         self.stash_document()
         explicit_project = Path(path).suffix.lower()=='.lumen'
         document = self.documents.get(str(Path(path).resolve())) if not explicit_project else None
@@ -704,7 +711,9 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.error(str(exc))
             return
         self.finish_crop(True)
+        self.live.cancel()
         self.work.begin(A.LOADING)
+        self.refresh_access()
         self.cancel_detail()
         self.open_button.setEnabled(False)
         self.save_button.setEnabled(False)
@@ -719,6 +728,8 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
                 # 2.1.1: the document as it is now: a removal may have reached it during the decode.
                 edits = copy.deepcopy(document['edits'])
                 snapshots = copy.deepcopy(document['snapshots'])
+            if self.source is None:
+                self.reset_empty_controls()
             self.source, self.info = result
             self.source_path = str(Path(path).resolve())
             if not explicit_project and (not document or not document['initialized']):
@@ -773,14 +784,46 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         # 2.0.0: through the preview cache (a photo opened before decodes in about 40 ms).
         self.job(lambda: self.previews.load(path), loaded, failed)
 
+    def reset_empty_controls(self):
+        """Discard only the empty-window sandbox. The incoming document is loaded afterwards."""
+        self.current_mask = -1
+        self.edits = model.recipe()
+        self.refreshing = True
+        for button in (self.wb_button, self.grade_pick_button, self.object_button, self.color_region_button,
+                       self.erase_check, self.refine_mask_check, self.highlight_warning, self.shadow_warning):
+            button.setChecked(False)
+        self.overlay_check.setChecked(True)
+        self.brush_size.setValue(9)
+        self.color_tolerance.setValue(18)
+        self.canvas.erase = False
+        self.canvas.brush_radius = .045
+        self.canvas.mask_geometry = None
+        self.canvas.start = self.canvas.stroke = self.canvas.end = self.canvas.pan = None
+        self.canvas.split_position = .5
+        self.canvas.split_drag = False
+        self.canvas.set_overlay(None)
+        self.retouch_tool.setCurrentIndex(0)
+        for control in self.retouch_controls.values():
+            control.setValue(control.default_value)
+        self.color_select.setCurrentIndex(0)
+        self.grade_zone.setCurrentIndex(0)
+        self.channel.setCurrentIndex(0)
+        self.preset_amount.setValue(100)
+        self.refreshing = False
+        if self.on_tab('masks') or self.on_tab('retouch'):
+            self.show_tab('basic')
+
     def changed(self):
         if self.refreshing or self.source is None:
             return
         self.generation += 1
         self.cancel_stale_detail()
-        self.timer.start()
-        self.history_timer.start()
-        self.detail_timer.start(220)
+        if not self.live.start():
+            if self.live.active is not None:
+                self.live.cancel()
+            self.timer.start(180)
+            self.history_timer.start()
+            self.detail_timer.start(220)
         dirty =self.edits != self.saved_edits or self.snapshots != self.saved_snapshots
         self.state_label.setText(tr('未保存编辑') if dirty else tr('编辑已保存'))
 
@@ -788,11 +831,14 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         """Record the current edits as a history step; ``label`` names it (2.3.0), otherwise
         ``history.describe`` does."""
         self.history_timer.stop()
+        if self.source is None:
+            return
         if self.history.push(self.edits, label if isinstance(label, str) else None):
+            self.batch_focus = None
             self.refresh_history()
 
     def render(self):
-        if self.source is None or self.work.busy(A.LOADING, A.AI):
+        if self.source is None or self.work.busy(A.LOADING, A.AI) or self.live.active is not None or self.closing:
             return
         if self.work.active(A.RENDER):
             self.work.pending_render = True
@@ -806,37 +852,45 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         original = self._original[0] != original_key
         self.statusBar().showMessage(tr('正在更新预览…'))
         started = time.perf_counter()
+        final = self.final_view.isChecked()
+        warnings = self.shadow_warning.isChecked(), self.highlight_warning.isChecked()
         def work():
             result = engine.process(source, edits, backend, apply_crop=False, detail_scale=detail_scale, cache=cache)
             before = engine.develop_view(source, edits) if original else None
-            return result, before
+            framed = engine.crop_rotate(result, edits)
+            image = qimage(framed if final else result)
+            overlay = clipping_image(framed if final else result, *warnings)
+            thumbnail = (image if final or np.shares_memory(framed, result) and framed.shape == result.shape else qimage(framed)).scaled(
+                320, 116, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            return result, before, image, overlay, thumbnail, framed
         def finish(output):
             self.work.end(A.RENDER)
-            result, before = output
+            result, before, image, overlay, thumbnail, framed = output
             if before is not None and source is self.source and self._original[0] != original_key:
                 self._original = (original_key, before)
                 # 2.1.0: where the unedited photo's tones lie, behind the exposure curve.
                 self.exposure_curve.set_histogram(before)
             if token == self.generation:
                 self.rendered = result
-                self.histogram.set_image(engine.crop_rotate(result, self.edits))
-                self.update_display()
-                self.update_navigator()
+                self.histogram.set_image(framed)
+                self.update_display(prepared=(final, warnings, image, overlay))
+                self.update_navigator(thumbnail)
                 self.backend_label.setText(self.backend.name)
                 self.backend_label.setToolTip(self.backend.warning)
                 self.statusBar().showMessage(tr('预览已更新 · {ms:.0f} ms · 放大时自动读取原图细节', ms=(time.perf_counter() - started) * 1000))
-            if self.work.pending_render or token != self.generation:
-                self.timer.start()
+            if (self.work.pending_render or token != self.generation) and self.live.active is None:
+                self.timer.start(0)
         def failed(text):
             self.work.end(A.RENDER)
             if token == self.generation:
+                self.canvas.clear_draft()
                 self.error(tr('预览处理失败：\n') + text)
-            elif self.work.pending_render:
-                self.timer.start()
+            elif self.work.pending_render and self.live.active is None:
+                self.timer.start(0)
         detail_scale=max(.1,source.shape[1]/self.info.get('width',source.shape[1]))
         self.job(work, finish, failed)
 
-    def update_display(self, *_):
+    def update_display(self, *_, prepared=None):
         """Compose the preview-size display; original-resolution detail arrives as tiles (1.4.0)."""
         if self.source is None:
             return
@@ -867,11 +921,18 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         background = theme.color('canvas')
         display = engine.crop_rotate(image,self.edits) if final else \
             self.crop_view.warp(image, background.lightnessF() * .8) if self.crop_active else image
-        self.canvas.set_image(display)
+        if self.comparing or self.crop_active or (prepared and prepared[0] != final):
+            prepared = None
+        self.canvas.set_image(display, prepared[2] if prepared else None)
         split = self.split_check.isChecked() and not self.comparing
         self.canvas.set_before((engine.crop_rotate(original,self.edits) if final else original) if split else None, split)
-        self.canvas.set_clipping(display,self.shadow_warning.isChecked() and not self.comparing,
-                                 self.highlight_warning.isChecked() and not self.comparing)
+        flags = (self.shadow_warning.isChecked() and not self.comparing,
+                 self.highlight_warning.isChecked() and not self.comparing)
+        if prepared and prepared[1] == flags:
+            self.canvas.clipping = prepared[3]
+            self.canvas.show_shadows, self.canvas.show_highlights = flags
+        else:
+            self.canvas.set_clipping(display, *flags)
         self.canvas.crop = None if final or self.crop_active else self.edits['crop']
         self.refresh_detail()
         self.update_tool()
@@ -956,7 +1017,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         return self.edits['masks'][self.current_mask] if 0 <= self.current_mask < len(self.edits['masks']) else None
 
     def add_mask(self, kind):
-        if self.source is None:
+        if self.loading or self.ai_busy:
             return
         if len(self.edits['masks']) >= 32:
             return self.error(tr('最多支持 32 个蒙版。'))
@@ -1005,6 +1066,13 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.range_controls['low'].setValue(mask['luminance_range'][0])
             self.range_controls['high'].setValue(mask['luminance_range'][1])
             self.range_controls['falloff'].setValue(mask['range_falloff'])
+        if not mask:
+            self.enabled_check.setChecked(True)
+            self.invert_check.setChecked(False)
+            self.opacity.setValue(100)
+            self.feather.setValue(50)
+            for control in self.local_controls.values():
+                control.setValue(0)
         if mask:
             self.enabled_check.setChecked(mask['enabled'])
             self.invert_check.setChecked(mask['invert'])
@@ -1129,7 +1197,10 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.changed()
 
     def reset_edits(self):
-        if self.source is not None:
+        if self.source is None:
+            self.reset_empty_controls()
+            self.refresh()
+        else:
             self.finish_crop(True)
             self.commit()
             self.edits = model.recipe()
@@ -1143,11 +1214,16 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.changed()
             self.commit(tr('重置'))
 
-    def undo(self, delta):
-        if self.source is None:
+    def undo(self, delta, *, batch=True):
+        if self.source is None or self.loading:
             return
         if delta < 0:
             self.commit()
+        groups = self.batch_undo if delta < 0 else self.batch_redo
+        if batch and groups and self.batch_focus == self.source_path:
+            self.step_batch(delta)
+            return
+        self.batch_focus = None
         self.restore_history(self.history.move(delta))
 
     def goto_history(self, index):
@@ -1155,6 +1231,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         if self.source is None or not 0 <= index < len(self.history.items):
             return
         self.commit()
+        self.batch_focus = None
         self.restore_history(self.history.goto(index))
 
     def restore_history(self, edits):
@@ -1352,6 +1429,8 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         if not self.confirm_close_library():
             event.ignore()
             return
+        self.live.cancel()
+        self.live.idle.stop()
         self.timer.stop()
         self.history_timer.stop()
         self.detail_timer.stop()

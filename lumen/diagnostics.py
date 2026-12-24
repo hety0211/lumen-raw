@@ -1,4 +1,24 @@
 """Portable-package smoke test: python main.py --smoke-test sample.ARW output_dir."""
+
+def try_empty_controls(w):
+    for i, name in enumerate(w.tab_keys):
+        enabled = name in ('basic', 'color', 'details', 'masks', 'effects', 'retouch')
+        assert w.tabs.widget(i).widget().isEnabled() == enabled
+    assert not w.menu_export.isEnabled() and not any(b.isEnabled() for b in w.ai_mask_buttons)
+    w.show_tab('basic')
+    w.controls['exposure'].slider.setValue(20)
+    w.show_tab('masks')
+    w.add_mask('brush')
+    assert w.edits['adjustments']['exposure'] and w.selected_mask()
+    assert not w.documents and len(w.history.items) == 1
+
+
+def verify_empty_reset(w):
+    assert w.source is not None and w.current_mask == -1
+    assert not w.edits['masks'] and w.edits['adjustments']['exposure'] == 0
+    assert w.canvas.tool == 'view' and len(w.history.items) == 1
+
+
 def run(source, output):
     import os
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -32,8 +52,24 @@ def run(source, output):
                 if time.monotonic() > deadline:
                     raise TimeoutError('Desktop diagnostics timed out')
             app.processEvents()
+        try_empty_controls(w)
         w.open_path(str(Path(source).resolve()))
         settle()
+        verify_empty_reset(w)
+        report['empty_reset'] = True
+        before = w.rendered
+        slider = w.controls['exposure'].slider
+        slider.setSliderDown(True)
+        slider.setValue(10)
+        settle()
+        assert w.canvas.draft is not None and w.rendered is before
+        slider.setSliderDown(False)
+        settle()
+        assert w.canvas.draft is None and w.rendered is not before and len(w.history.items) == 2
+        w.undo(-1)
+        settle()
+        assert w.edits['adjustments']['exposure'] == 0
+        report['interactive_preview'] = True
         w.choose_preset(0)
         w.preset_list.setCurrentRow(0)
         settle()

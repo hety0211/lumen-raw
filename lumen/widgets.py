@@ -106,6 +106,19 @@ def qimage(rgb):
     return QImage(data.data, data.shape[1], data.shape[0], data.strides[0], QImage.Format.Format_RGB888).copy()
 
 
+def clipping_image(rgb, shadows, highlights):
+    if not (shadows or highlights):
+        return None
+    data = np.zeros((*rgb.shape[:2], 4), np.uint8)
+    peak = np.maximum(np.maximum(rgb[..., 0], rgb[..., 1]), rgb[..., 2])
+    if shadows:
+        data[peak <= .005] = [75, 134, 255, 210]
+    if highlights:
+        data[peak >= .995] = [255, 75, 90, 210]
+    return QImage(data.data, data.shape[1], data.shape[0], data.strides[0],
+                  QImage.Format.Format_RGBA8888).copy()
+
+
 class FlowLayout(QLayout):
     """Left-to-right items that wrap onto further rows."""
 
@@ -651,6 +664,7 @@ class Canvas(QWidget):
     #: 2.1.0: a click on an object (tool 'object'): point and 'new', 'add' (Shift) or 'subtract' (Alt).
     object_picked = Signal(object, str)
     viewport_changed = Signal()
+    pan_finished = Signal()
     files_dropped = Signal(list)
     #: 2.3.0: the canvas changed size (the crop tool's floating bar follows).
     resized = Signal()
@@ -666,6 +680,7 @@ class Canvas(QWidget):
         #: 2.3.0: pixels kept free at the bottom (under the crop tool's bar) when fitting the photo.
         self.reserve = 0
         self.image = None
+        self.draft = None
         self.reference_size = None
         self.to_source = None
         self.to_display = None
@@ -700,8 +715,9 @@ class Canvas(QWidget):
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
-    def set_image(self, rgb):
-        self.image = qimage(rgb)
+    def set_image(self, rgb, prepared=None):
+        self.draft = None
+        self.image = qimage(rgb) if prepared is None else prepared
         self.update()
 
     def set_before(self, rgb, enabled=False):
@@ -715,16 +731,18 @@ class Canvas(QWidget):
         self.update()
 
     def set_clipping(self, rgb, shadows=False, highlights=False):
-        self.clipping = None
+        self.clipping = clipping_image(rgb, shadows, highlights)
         self.show_shadows, self.show_highlights = shadows, highlights
-        if shadows or highlights:
-            data = np.zeros((*rgb.shape[:2], 4), np.uint8)
-            if shadows:
-                data[np.max(rgb, axis=2) <= .005] = [75, 134, 255, 210]
-            if highlights:
-                data[np.max(rgb, axis=2) >= .995] = [255, 75, 90, 210]
-            self.clipping = QImage(data.data, data.shape[1], data.shape[0], data.strides[0], QImage.Format.Format_RGBA8888).copy()
         self.update()
+
+    def set_draft(self, image, overlay, region=None):
+        self.draft = (image, overlay, region)
+        self.update()
+
+    def clear_draft(self):
+        if self.draft is not None:
+            self.draft = None
+            self.update()
 
     def set_overlay(self, alpha):
         if alpha is None:
@@ -879,6 +897,9 @@ class Canvas(QWidget):
 
     def mouseMoveEvent(self, e):
         self.pointer = e.position()
+        if (self.tool == 'view' and self.pan is None and self.start is None
+                and not self.split_drag and not self.pending):
+            return
         if self.split_drag:
             self.split_position = self.view_pos(e.position())[0]
         elif self.pan is not None:
@@ -901,6 +922,7 @@ class Canvas(QWidget):
         if self.pan is not None:
             self.pan = None
             self.viewport_changed.emit()
+            self.pan_finished.emit()
             return
         if self.tool == 'crop' and self.cropper is not None:
             self.cropper.release(self, e)
@@ -1005,10 +1027,15 @@ class Canvas(QWidget):
             return
         r = self.image_rect()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        p.drawImage(r, self.image)
-        if self.clipping is not None:
-            p.drawImage(r, self.clipping)
-        if self.detail is not None:
+        image, clipping, region = self.draft if self.draft is not None else (self.image, self.clipping, None)
+        target = r
+        if region is not None:
+            x, y, width, height = region
+            target = QRectF(r.x() + x * r.width(), r.y() + y * r.height(), width * r.width(), height * r.height())
+        p.drawImage(target, image)
+        if clipping is not None:
+            p.drawImage(target, clipping)
+        if self.detail is not None and self.draft is None:
             self.draw_tiles(p, r, self.detail.main, True)
         if self.split and self.before is not None:
             split_x = r.left() + self.split_position * r.width()

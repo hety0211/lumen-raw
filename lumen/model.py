@@ -614,19 +614,23 @@ class History:
     def __init__(self, value, label=None):
         self.items = [copy.deepcopy(value)]
         self.labels = [label or tr('打开照片')]
+        self.batches = [None]  # session-only group IDs, aligned with history states
         self.index = 0
 
-    def push(self, value, label=None):
+    def push(self, value, label=None, *, batch=None):
         if value == self.items[self.index]:
             return False
         from .history import describe
         del self.items[self.index + 1:]
         del self.labels[self.index + 1:]
+        del self.batches[self.index + 1:]
+        self.batches.append(batch)
         self.labels.append(label or describe(self.items[self.index], value))
         self.items.append(copy.deepcopy(value))
         if len(self.items) > self.LIMIT:
             self.items.pop(0)
             self.labels.pop(0)
+            self.batches.pop(0)
         self.index = len(self.items) - 1
         return True
 
