@@ -82,7 +82,8 @@ def test_lossless_nef_decodes_as_raw_in_camera_colours(sample, body):
 
 
 @pytest.mark.parametrize('sample', HIGH_EFFICIENCY, ids=lambda p: p.stem)
-def test_high_efficiency_nef_of_bodies_libraw_does_not_list_opens_from_embedded_jpeg(sample):
+def test_high_efficiency_nef_of_bodies_libraw_does_not_list_opens_from_embedded_jpeg(sample, monkeypatch):
+    monkeypatch.setenv("LUMEN_RAW23", "0")  # Exercise the embedded fallback.
     need(sample)
     preview, info = engine.load_image(sample)
     assert not info['raw'] and info['embedded'] and '内嵌 JPEG' in info['format']

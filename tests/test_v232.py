@@ -116,7 +116,8 @@ def test_lossless_a7v_lines_up_with_the_camera_jpeg():
 
 
 @pytest.mark.parametrize('path, size', LOSSY)
-def test_compressed_raw_2_opens_from_the_embedded_jpeg(path, size):
+def test_compressed_raw_2_opens_from_the_embedded_jpeg(path, size, monkeypatch):
+    monkeypatch.setenv("LUMEN_RAW23", "0")  # Exercise the embedded fallback.
     need(path)
     import rawpy
     with pytest.raises(rawpy.LibRawFileUnsupportedError):

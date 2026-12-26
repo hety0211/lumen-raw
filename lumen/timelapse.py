@@ -214,10 +214,15 @@ def camera_multipliers(path):
     suffix = Path(path).suffix.lower()
     if suffix not in engine.RAW_EXTENSIONS or (suffix == '.dng' and dng.is_rendered(path)):
         return None
+    from . import raw_snapshot
+    header = raw_snapshot.header(path)
     try:
-        import rawpy
-        with rawpy.imread(str(path)) as raw:
-            r, g, b = [float(v) for v in raw.camera_whitebalance[:3]]
+        if header:
+            r, g, b = header.camera_whitebalance[:3]
+        else:
+            import rawpy
+            with rawpy.imread(str(path)) as raw:
+                r, g, b = [float(v) for v in raw.camera_whitebalance[:3]]
     except Exception:
         return None
     if min(r, g, b) <= 0:
@@ -254,6 +259,10 @@ def photo_size(path):
     if suffix in engine.RAW_EXTENSIONS:
         from . import dng
         if not (suffix == '.dng' and dng.is_rendered(path)):
+            from . import raw_snapshot
+            header = raw_snapshot.header(path)
+            if header:
+                return engine.raw_size(header, path)
             import rawpy
             try:
                 with rawpy.imread(str(path)) as raw:

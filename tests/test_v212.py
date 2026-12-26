@@ -217,6 +217,7 @@ HE = SAMPLES / 'Z50_2' / 'Nikon_Z50_2_DSC_0061_DX_HE_Star.NEF'
 
 @pytest.mark.skipif(not HE.is_file(), reason='Nikon Z50 II sample not available')
 def test_a_high_efficiency_nef_opens_its_jpeg_in_the_cameras_colour_space(monkeypatch):
+    monkeypatch.setenv("LUMEN_RAW23", "0")  # Exercise the embedded fallback.
     from lumen import white_balance
     rgb, info = engine.load_image(HE, 800)
     assert info['embedded'] and info['input_space'] == 'srgb' and '8 位 sRGB' in info['note']

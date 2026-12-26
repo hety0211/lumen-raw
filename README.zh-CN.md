@@ -6,9 +6,9 @@
 
 LUMEN RAW 是面向风光与旅行摄影的本地桌面编辑器，支持 Windows、Apple 芯片 Mac 和 x86_64 Linux（源码运行），无需账号。界面有简体中文、繁體中文、English、日本語、한국어、Deutsch、Français、Español、Русский 九种语言。导入、选片、调色、镜头校正、AI 移除 / 降噪 / 超分 / 蒙版、导出和延时视频全部在本机离线完成；只有你主动使用云端大模型修图时才会联网发送指令和参数，使用语音指令时会下载一次语音识别模型；2.1.1 起启动时会检查一次新版本，可以关闭。
 
-**[Windows 2.3.5](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.5)**　「查看 → 交互预览」可选自动、优先流畅或优先画质。底部选片集可选择性同步，Ctrl+Z 整组撤销，Ctrl+Shift+Z 重做。未导入照片时可试调滑块和手动蒙版，成功打开后自动复原。[版本说明](CHANGELOG.md)
+**[Windows 2.4.0](https://github.com/hety0211/lumen-raw/releases/tag/v2.4.0)**　新版 LibRaw 支持更多索尼和尼康 RAW 格式。高画质超分按倍率直接放大，AI 去杂色默认使用 NAFNet SIDD。[版本说明](CHANGELOG.md)
 
-公开下载 Windows **2.3.5** · macOS **2.3.3** · Linux 从源码运行或自行构建。
+公开下载 Windows **2.4.0** · macOS **2.3.3** · Linux 从源码运行或自行构建。
 
 ![LUMEN RAW 2.0.0「图库」页：左侧为文件夹树、智能相册与关键词，中间的缩略图网格显示星级、留用旗标、色标和被排除的照片，右侧为所选照片的拍摄信息、清晰度、评级与关键词](docs/screenshots/library-grid.png)
 
@@ -22,7 +22,7 @@ LUMEN RAW 是面向风光与旅行摄影的本地桌面编辑器，支持 Window
 | macOS | [`LumenRAW-2.3.3-macOS-arm64.dmg`（663 MB）](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.3-macos) | Apple 芯片（M1 及更新），macOS 15 Sequoia 或更新 |
 | Linux | 没有预编译下载：从源码运行（见[下方](#从源码运行)）；`tools/build_linux.sh --sample 照片.DNG` 可生成便携的 `LumenRAW-<版本>-Linux-x86_64.tar.gz` | x86_64、Python 3.12；可选 NVIDIA 显卡（CUDA 13 驱动） |
 
-Windows 2.3.5 在拖动滑块时实时显示临时预览，平移后优先补齐可见细节。导出仍使用完整显影流程。详见[更新日志和已知限制](CHANGELOG.md)。
+Windows 2.4.0 支持索尼 A7 V 的压缩 RAW 2、HQ，以及部分尼康相机的高效率和高效率★ NEF。兼容的 GPU 可直接做 2× 或 4× 高画质超分。去杂色默认模型为 NAFNet SIDD，强度 70。详见[更新日志](CHANGELOG.md)。
 
 **仅使用镜像的用户**　2.3.4 更换了更新签名密钥。旧版本可直连 GitHub 更新。如果当前版本早于 2.3.4 且只能访问镜像，请手动安装一次最新版的 Update 或 Setup。便携版请完整解压新版 ZIP。
 

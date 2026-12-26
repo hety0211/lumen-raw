@@ -6,9 +6,9 @@
 
 LUMEN RAW is a local desktop editor for landscape and travel photography on Windows, Apple silicon Macs and x86_64 Linux (from source). No account is required. The interface is available in nine languages: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español and Русский. Importing, culling, editing, lens corrections, AI object removal / denoising / super-resolution / masks, export and time-lapse videos all run offline on your computer. The network is used only when you choose a cloud language model for natural-language editing, once to download the speech model if you use voice instructions, and (from 2.1.1) to check for a new version at start-up, which you can switch off.
 
-**[Windows 2.3.5](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.5)**　Choose the interactive preview mode under View. Sync selected settings in the filmstrip and undo or redo the batch. Try sliders and manual masks before opening a photo. [Notes](CHANGELOG.md)
+**[Windows 2.4.0](https://github.com/hety0211/lumen-raw/releases/tag/v2.4.0)**　More Sony and Nikon RAW files, native 2× and 4× super-resolution, and faster denoising with NAFNet SIDD. [Notes](CHANGELOG.md)
 
-Public downloads Windows **2.3.5** · macOS **2.3.3** · Linux runs or builds from source.
+Public downloads Windows **2.4.0** · macOS **2.3.3** · Linux runs or builds from source.
 
 ![LUMEN RAW 2.0.0 in English: the Library page with the folder tree, smart albums and keywords on the left, the thumbnail grid with stars, pick flags, color labels and a rejected photo, and the selected photo's capture data, sharpness, rating and keywords on the right](docs/screenshots/library-grid-en.png)
 
@@ -22,7 +22,7 @@ Actual application screenshots. The photographs are public test samples: CC0 pho
 | macOS | [`LumenRAW-2.3.3-macOS-arm64.dmg` (663 MB)](https://github.com/hety0211/lumen-raw/releases/tag/v2.3.3-macos) | Apple silicon (M1 or newer), macOS 15 Sequoia or later |
 | Linux | No prebuilt download: run from source ([below](#run-from-source)); `tools/build_linux.sh --sample photo.DNG` builds a portable `LumenRAW-<version>-Linux-x86_64.tar.gz` | x86_64, Python 3.12; an NVIDIA GPU with a CUDA 13 driver is optional |
 
-Windows 2.3.5 updates the preview as you drag sliders and prioritizes visible details after you pan. Export still uses the full processing pipeline. See [changes and limitations](CHANGELOG.md).
+Windows 2.4.0 adds a LibRaw snapshot for Sony A7 V compressed RAW 2 and HQ files and supported Nikon HE and HE★ files. On compatible GPUs, high-quality super-resolution now uses a model for the selected scale. AI denoising defaults to NAFNet SIDD at strength 70. [Details](CHANGELOG.md)
 
 **Mirror users**  Version 2.3.4 introduced a new update signing key. Earlier versions can still update directly from GitHub. If you use mirrors exclusively and run a version older than 2.3.4, install the latest Update or Setup manually once, or extract the new portable ZIP.
 

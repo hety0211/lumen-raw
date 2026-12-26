@@ -77,6 +77,8 @@ def install_archive(archive, root, manifest):
 #: 2.0.0: the culling hints' face models (YuNet from OpenCV Zoo on GitHub, MediaPipe Face Mesh).
 #: 2.1.0: AI removal, picked objects and landscape masks.
 DIRECT_MANIFESTS = ('assets/speech-assets.json', 'assets/culling-assets.json', 'assets/editing-assets.json')
+if os.name == 'nt':
+    DIRECT_MANIFESTS += ('assets/enhancement-assets.json',)
 DIRECT_HOSTS = ('https://huggingface.co/', 'https://github.com/')
 
 

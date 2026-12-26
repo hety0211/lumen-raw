@@ -30,7 +30,7 @@ EXCLUDES = ['cupy', 'torch', 'torchvision', 'onnx', 'sympy', 'tkinter', '_tkinte
 ORT_TOOLING = ('onnxruntime.transformers', 'onnxruntime.tools', 'onnxruntime.quantization', 'onnxruntime.training')
 ORT_EXCLUDED_DATAS = ['**/transformers/**', '**/tools/**', '**/quantization/**', '**/training/**']
 #: Assets read only by the build tools, or fetched at run time.
-SKIP_ASSETS = {'runtime-assets.json', 'culling-assets.json', 'editing-assets.json', 'models'}
+SKIP_ASSETS = {'runtime-assets.json', 'culling-assets.json', 'editing-assets.json', 'enhancement-assets.json', 'models'}
 #: Where packaged programs download model files they do not have (lumen/ai_models.py).
 MODEL_RELEASE = 'https://github.com/hety0211/lumen-raw/releases/download/ai-models/'
 #: Interface languages (lumen/i18n.py); Qt's own strings (dialog buttons) come from qtbase_<code>.qm.

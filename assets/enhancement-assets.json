@@ -1,0 +1,34 @@
+{
+  "files": [
+    {
+      "path": "assets/super/x2hs384.onnx",
+      "bytes": 33757619,
+      "sha256": "9f8028ab0170f7f7585c6d792ec088cfd96374a8a43b3bb0648439211cf0930e",
+      "url": "https://github.com/hety0211/lumen-raw/releases/download/ai-models/x2hs384.9f8028ab0170.onnx"
+    },
+    {
+      "path": "assets/super/x2hs512.onnx",
+      "bytes": 33757619,
+      "sha256": "58b424a065fa0af101d7136945567d17442941d2421e54eabb6d47859f3c36a6",
+      "url": "https://github.com/hety0211/lumen-raw/releases/download/ai-models/x2hs512.58b424a065fa.onnx"
+    },
+    {
+      "path": "assets/super/x4hs192.onnx",
+      "bytes": 33735818,
+      "sha256": "f09cc63b5f31a893a113dcdf0b05484ddb17951bd50f805cc2fc8089ebe4353e",
+      "url": "https://github.com/hety0211/lumen-raw/releases/download/ai-models/x4hs192.f09cc63b5f31.onnx"
+    },
+    {
+      "path": "assets/denoise/nafnet-bf16-320.onnx",
+      "bytes": 61572740,
+      "sha256": "3eac017a6dc2430aef013c053ead62e9af51e164532b88daec616a6085c6c04b",
+      "url": "https://github.com/hety0211/lumen-raw/releases/download/ai-models/nafnet-bf16-320.3eac017a6dc2.onnx"
+    },
+    {
+      "path": "assets/denoise/nafnet-bf16-512.onnx",
+      "bytes": 61572740,
+      "sha256": "e2717f0f8ed0e6dd00dcf7bb2d1b72d879a0b05137756ff16546de1fba023a02",
+      "url": "https://github.com/hety0211/lumen-raw/releases/download/ai-models/nafnet-bf16-512.e2717f0f8ed0.onnx"
+    }
+  ]
+}

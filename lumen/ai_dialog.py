@@ -50,11 +50,20 @@ class EnhancementDialog(QDialog):
         root.addLayout(previews)
         self.options=QWidget();form=QFormLayout(self.options);root.addWidget(self.options)
         self.method=QComboBox()
-        self.method.addItems([tr('高画质 · Real-ESRGAN x4plus / RRDB'),tr('快速 · Real-ESRGAN compact')] if kind=='super' else [tr('高画质 · DRUNet 细节保留'),tr('真实噪声 · NAFNet SIDD'),tr('快速 · FFDNet 自适应降噪')])
+        if kind=='super':
+            self.method.addItems([tr('高画质 · Real-ESRGAN 2× / 4× · GPU FP16'),tr('快速 · Real-ESRGAN compact')])
+        else:
+            self.method.addItem(tr('真实噪声 · NAFNet SIDD')+' · '+(
+                tr('混合 BF16（FP32 运算）') if restoration._nafnet_model(False) else tr('标准精度')), 'nafnet')
+            self.method.addItem(tr('高画质 · DRUNet 细节保留'), 'drunet')
+            self.method.addItem(tr('快速 · FFDNet 自适应降噪'), 'ffdnet')
         form.addRow(tr('算法'),self.method)
         self.scale=QComboBox();self.scale.addItems([tr('2× · 像素数量 4 倍'),tr('4× · 像素数量 16 倍')])
-        self.amount=QSpinBox();self.amount.setRange(0,100);self.amount.setValue(35)
-        if kind=='denoise':self.method.currentIndexChanged.connect(lambda index:self.amount.setValue(70 if index==1 else 35))
+        self.amount=QSpinBox();self.amount.setRange(0,100)
+        if kind=='denoise':
+            self.amount.setValue(70)
+            self.method.currentIndexChanged.connect(
+                lambda index:self.amount.setValue(70 if self.method.itemData(index)=='nafnet' else 35))
         form.addRow(tr('增强倍率') if kind=='super' else tr('去杂色强度'),self.scale if kind=='super' else self.amount)
         if kind=='denoise':form.addRow(QLabel(tr('DRUNet / FFDNet：35 为噪声基准；NAFNet：70 为混合强度。')))
         resource=QLabel(tr('高画质耗时更长，建议先预览。最多 4 亿像素；线程上限 32，本机使用 {threads}。', threads=performance.THREADS))
@@ -96,7 +105,9 @@ class EnhancementDialog(QDialog):
         self._request=dict(preview=preview,path=w.source_path,edits=copy.deepcopy(w.edits),
                            lens=lens.copy_record(w.info.get('lens_exif'),w.edits,w.info.get('lens_match')),
                            photo=copy.deepcopy(w.info.get('photo',{})),scale=[2,4][self.scale.currentIndex()],
-                           amount=self.amount.value(),method=self.method.currentIndex(),cuda=w.backend_combo.currentIndex()==0,folder=self.folder.text())
+                           amount=self.amount.value(),
+                           method=self.method.currentData() if self.kind=='denoise' else self.method.currentIndex(),
+                           cuda=w.backend_combo.currentIndex()==0,folder=self.folder.text())
         self.wait_for_idle()
 
     def wait_for_idle(self):
@@ -129,10 +140,11 @@ class EnhancementDialog(QDialog):
                         source=before if region else rgb
                         output,backend=engine.super_resolve(source,r['scale'],':builtin:',r['cuda'],progress,self.cancel_event)
                 else:
-                    algorithm=(restoration.drunet_denoise,restoration.denoise,denoise.process)[r['method']]
+                    algorithm={'nafnet':restoration.denoise, 'drunet':restoration.drunet_denoise,
+                               'ffdnet':denoise.process}[r['method']]
                     options={'noise_reference':noise_reference}
-                    if r['method']<2:options['region']=region
-                    source=before if region and r['method']==2 else rgb
+                    if r['method']!='ffdnet':options['region']=region
+                    source=before if region and r['method']=='ffdnet' else rgb
                     output,backend=algorithm(source,r['amount'],r['cuda'],progress,self.cancel_event,**options)
                 if self.cancel_event.is_set():raise InterruptedError(tr('已取消'))
                 ai_worker.set_status_listener(None)

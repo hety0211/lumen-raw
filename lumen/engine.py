@@ -43,9 +43,8 @@ PHOTO_FILTER = tr('图片与工程 (') + ' '.join('*'+x for x in sorted(RAW_EXTE
 MAX_EXPORT_PIXELS = large_image.MAX_PIXELS
 Image.MAX_IMAGE_PIXELS = MAX_EXPORT_PIXELS
 
-# Nikon maker note NEFCompression 13 / 14: "High Efficiency" / "High Efficiency★", which LibRaw
-# cannot decode. It reports them as unsupported only for bodies it lists (Z 8, Z 9…); on newer
-# ones (Z50 II, Z5 II) unpack fails with a data error instead (1.5.2).
+# Check this before opening a NEF with 0.22. Some unlisted bodies report corrupt
+# pixels instead of an unsupported compression. The preview decoder verifies the stream.
 NIKON_HIGH_EFFICIENCY = {13, 14}
 
 # XYZ (D65) → camera matrices × 10000, keyed by EXIF Model, for bodies the bundled LibRaw 0.22
@@ -185,9 +184,10 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
         _copy_lens_info(info, path)
     elif path.suffix.lower() in RAW_EXTENSIONS:
         import rawpy
+        from . import raw_snapshot
+        snapshot = None
         if path.suffix.lower() == '.arw':
-            # Sony: overlap ExifTool startup with unpacking. Keep the metadata
-            # check before opening NEFs, whose HE compression LibRaw cannot read.
+            # Keep the established rawpy path for every ARW it can already unpack.
             with ThreadPoolExecutor(1, thread_name_prefix='arw-tags') as reader:
                 metadata = reader.submit(white_balance.metadata, path)
                 opened = _open_raw(path)
@@ -197,11 +197,16 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
                     if opened is not None:
                         opened.close()
                     raise
+            if opened is None and tags.get('Model') in (None, 'ILCE-7M5'):
+                snapshot = opened = raw_snapshot.open_sensor(path, preview_limit)
         else:
             tags, warning = white_balance.metadata(path)
-            if tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
-                return load_embedded(path, preview_limit, info, (tags, warning))
-            opened = _open_raw(path)
+            if path.suffix.lower() == '.nef' and tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
+                snapshot = opened = raw_snapshot.open_sensor(path, preview_limit)
+                if opened is None:
+                    return load_embedded(path, preview_limit, info, (tags, warning))
+            else:
+                opened = _open_raw(path)
         if opened is None:
             return load_embedded(path, preview_limit, info, (tags, warning), known=False)
         with opened as raw:
@@ -224,10 +229,15 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
             # conversion writes 16-bit integers and clips colours outside sRGB).
             # Bodies without any colour matrix keep LibRaw's own output, as before.
             balance = dict(user_wb=[1, 1, 1, 1]) if mono else dict(use_camera_wb=True)
-            rgb = raw.postprocess(no_auto_bright=True, output_bps=16, gamma=(1, 1),
-                                  output_color=rawpy.ColorSpace.sRGB if conversion is None else rawpy.ColorSpace.raw,
-                                  half_size=bool(preview_limit), user_flip=None,
-                                  highlight_mode=rawpy.HighlightMode.Blend, **balance)
+            if snapshot is not None:
+                rgb = snapshot.pixels
+                info['raw_decoder'] = 'Sony ARW6' if path.suffix.lower() == '.arw' else (
+                    'Nikon HE★' if tags.get('NEFCompression') == 14 else 'Nikon HE')
+            else:
+                rgb = raw.postprocess(no_auto_bright=True, output_bps=16, gamma=(1, 1),
+                                      output_color=rawpy.ColorSpace.sRGB if conversion is None else rawpy.ColorSpace.raw,
+                                      half_size=bool(preview_limit), user_flip=None,
+                                      highlight_mode=rawpy.HighlightMode.Blend, **balance)
             if mono:
                 # LibRaw returns one channel at full size (no half-size for a sensor without a mosaic).
                 rgb = resize_limit(rgb[..., 0], preview_limit) if preview_limit else rgb[..., 0]
@@ -241,6 +251,8 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
                 # 2.3.1: the camera picture's brightness (tone curve) and colourfulness (chroma).
                 info['develop'] = develop.camera_reference(raw, resize_limit(rgb, 800), path)
         info['note'] = tr('LibRaw · 相机白平衡 · 线性 sRGB · 16-bit 解码')
+        if snapshot is not None:
+            info['note'] = info['raw_decoder'] + ' · ' + info['note'].replace('LibRaw', 'LibRaw 0.23')
     elif path.suffix.lower() in {'.tif', '.tiff', '.png'}:
         arr = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
         if arr is None:
@@ -320,6 +332,9 @@ def picture_area(raw, path):
     the right and bottom and the wrong aspect ratio.  The file's DefaultCrop is the camera's
     picture (as Lightroom shows it).  Bodies LibRaw knows keep its own frame: their default crop
     only trims a few edge pixels, and photos edited earlier keep their size."""
+    # New sensor decodes use the same active area as the camera JPEG previously shown.
+    if getattr(raw, 'camera_crop', None) is not None:
+        return raw.camera_crop
     if Path(path).suffix.lower() not in SONY_RAW:
         return None
     s = raw.sizes

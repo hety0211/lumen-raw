@@ -10,6 +10,8 @@ LUMEN RAW 的源码许可不替代依赖许可。便携包保留动态库，Qt /
 | Pillow | HPND 等，https://python-pillow.org/ |
 | rawpy | MIT，https://github.com/letmaik/rawpy |
 | LibRaw | LGPL-2.1 / CDDL 双许可，https://www.libraw.org/ |
+| LibRaw 202611（Windows） | [LibRaw 源码 a8f6488](https://github.com/LibRaw/LibRaw/tree/a8f6488f4403ea3bd8d7ec6b16e904b2e82b89b3)，LGPL-2.1 / CDDL。桥接源码见 tools/raw23/lumen_bridge.cpp，动态库与许可见 assets/raw23/ |
+| LLVM OpenMP（libomp.dll） | Apache-2.0 with LLVM Exceptions，见 assets/raw23/LLVM-LICENSE.TXT |
 | PySide6 / Qt / Shiboken（含 1.5.0 起用于麦克风录音的 Qt Multimedia 及其 FFmpeg 插件） | LGPL-3.0 / GPL / 商业许可及组件自身许可，https://www.qt.io/ |
 | FFmpeg 动态库（Qt Multimedia 随附，1.5.0 起打包：avcodec、avformat、avutil、swresample、swscale） | LGPL-2.1 或更高版本，https://ffmpeg.org/ ；动态链接，可替换 |
 | tifffile | BSD-3-Clause，https://github.com/cgohlke/tifffile |

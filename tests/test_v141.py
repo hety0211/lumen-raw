@@ -150,7 +150,8 @@ def test_pq_signal_maps_reference_white():
 
 
 @pytest.mark.skipif(not HE_NEF.exists(), reason='Nikon Z8 High Efficiency sample not available')
-def test_high_efficiency_nef_opens_from_its_full_size_embedded_jpeg():
+def test_high_efficiency_nef_opens_from_its_full_size_embedded_jpeg(monkeypatch):
+    monkeypatch.setenv("LUMEN_RAW23", "0")  # Exercise the embedded fallback.
     from lumen import library
     preview, info = engine.load_image(HE_NEF)
     full, _ = engine.load_image(HE_NEF, None)
