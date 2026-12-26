@@ -24,7 +24,7 @@ from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QKeySequence, 
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QPushButton, QVBoxLayout,
                                QWidget, QCheckBox)
 
-from . import catalog, library_db, theme
+from . import catalog, library_db, performance, theme
 from .i18n import tr
 from .library_view import GridDelegate, LibraryModel, ROW_ROLE, camera_text, exposure_text, hint_text
 
@@ -82,7 +82,8 @@ def full_view(path):
 
 
 class ViewLoader(QObject):
-    """Camera views by path (LRU), read in two background threads."""
+    """Camera views by path (LRU), read in several background threads: the current photo first,
+    its neighbours in parallel, so switching photos does not wait for a serial queue."""
     loaded = Signal(str)
 
     def __init__(self, cache, parent=None):
@@ -94,7 +95,9 @@ class ViewLoader(QObject):
         self.signals = _Signals()
         self.signals.loaded.connect(self._loaded)
         self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(2)
+        # Decoding an embedded JPEG releases the GIL and extracting it waits on ExifTool, so
+        # reading neighbours side by side uses several cores; keep some cores for the UI.
+        self.pool.setMaxThreadCount(max(2, min(4, performance.THREADS)))
 
     @staticmethod
     def _stamp(path):
@@ -196,6 +199,17 @@ class Pane(QWidget):
         full = self.cull.loader.image(path, True) if self.zoomed else None
         image = full if full is not None else self.cull.loader.image(path)
         if image is None:
+            # Show the thumbnail already in memory while the camera view decodes: the strip has
+            # requested it long before the 2560-pixel view arrives.
+            images = getattr(self.cull.window, 'thumb_images', None)
+            thumb = images.image(path) if images is not None else None
+            if thumb is not None and not thumb.isNull():
+                area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
+                scale = min(area.width() / thumb.width(), area.height() / thumb.height())
+                width, height = thumb.width() * scale, thumb.height() * scale
+                target = QRectF(area.center().x() - width / 2, area.center().y() - height / 2, width, height)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                painter.drawImage(target, thumb)
             painter.setPen(QColor('#8a8780'))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr('正在读取…'))
             return
@@ -419,6 +433,10 @@ class CullWindow(QWidget):
 
     def thumbnail_arrived(self, path):
         self.strip_model.changed(path)
+        # Repaint the placeholder shown while the camera view is still decoding.
+        for pane in (self.left, self.right):
+            if pane.row is not None and pane.row['path'] == path:
+                pane.update()
 
     def view_loaded(self, path):
         for pane in (self.left, self.right):
