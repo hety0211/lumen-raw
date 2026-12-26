@@ -1,9 +1,12 @@
 #!/bin/bash
-# LUMEN RAW macOS (Apple silicon) release build:
+# LUMEN RAW macOS release build (Apple silicon or Intel):
 #   environment -> runtime assets + Perl ExifTool -> Metal / Core ML check -> tests ->
 #   source smoke test -> PyInstaller .app -> ad-hoc signature -> frozen smoke test -> DMG.
 # Usage: tools/build_macos.sh [--python python3.12] [--sample photo.ARW] [--skip-tests]
-# Output: .publish/v<version>/macos/  (logs/, LumenRAW-<version>-macOS-arm64.dmg, SHA256SUMS-macOS.txt)
+# Output: .publish/v<version>/macos/  (logs/, LumenRAW-<version>-macOS-<arch>.dmg, SHA256SUMS-macOS.txt)
+# On Intel the build uses requirements-macos-x86_64.txt (onnxruntime 1.23.2, rawpy
+# compiled from source) and keeps going when the Metal / Core ML self-check fails:
+# the app itself falls back to CPU at runtime.
 set -uo pipefail
 # Keep the Mac awake for the whole build (idle sleep would stop tests and packaging).
 if [ -z "${LUMEN_CAFFEINATED:-}" ] && command -v caffeinate >/dev/null; then
@@ -44,7 +47,20 @@ run() {  # run <what> <log> <command...>
 }
 
 [ "$(uname -s)" = "Darwin" ] || fail "this script builds the macOS app and must run on macOS"
-[ "$(uname -m)" = "arm64" ] || fail "an Apple silicon (arm64) Mac is required"
+ARCH="$(uname -m)"
+case "$ARCH" in
+    arm64)  REQUIREMENTS="requirements-macos.txt" ;;
+    x86_64) REQUIREMENTS="requirements-macos-x86_64.txt" ;;
+    *)      fail "unsupported macOS architecture: $ARCH (arm64 or x86_64)" ;;
+esac
+export LUMEN_MACOS_ARCH="$ARCH"
+if [ "$ARCH" = "x86_64" ]; then
+    # Intel Macs may not compile the Metal kernels or run Core ML for every model;
+    # the app falls back to CPU, so do not fail the community build over the check.
+    export LUMEN_ALLOW_CPU_PIXELS=1
+    export LUMEN_ALLOW_CPU_AI=1
+fi
+say "Architecture: $ARCH · dependencies: $REQUIREMENTS"
 
 step 'Python environment'
 VENV="$ROOT/.venv-macos"
@@ -54,7 +70,7 @@ if [ ! -x "$VENV/bin/python" ]; then
 fi
 PY="$VENV/bin/python"
 "$PY" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || fail 'Python 3.12 is required'
-run 'install locked dependencies' "$BUILD_LOG" "$PY" -m pip install --disable-pip-version-check --no-cache-dir -q -r requirements-macos.txt
+run 'install locked dependencies' "$BUILD_LOG" "$PY" -m pip install --disable-pip-version-check --no-cache-dir -q -r "$REQUIREMENTS"
 run 'probe runtime' "$BUILD_LOG" "$PY" -c "import onnxruntime as o, PySide6.QtMultimedia, rawpy, cv2, Metal, PyInstaller; assert 'CoreMLExecutionProvider' in o.get_available_providers(), o.get_available_providers(); print('onnxruntime', o.__version__, o.get_available_providers())"
 "$PY" -m pip freeze > "$LOGS/pip-freeze.txt"
 sw_vers | tee -a "$BUILD_LOG"
@@ -65,7 +81,12 @@ run 'runtime assets' "$BUILD_LOG" "$PY" tools/fetch_assets.py
 run 'Perl ExifTool' "$BUILD_LOG" "$PY" tools/fetch_exiftool.py
 
 step 'Metal pixel kernels and Core ML models'
-run 'Metal / Core ML check' "$LOGS/check-metal.log" "$PY" tools/check_metal.py "$LOGS/check-metal.json" --models
+if [ "$ARCH" = "arm64" ]; then
+    run 'Metal / Core ML check' "$LOGS/check-metal.log" "$PY" tools/check_metal.py "$LOGS/check-metal.json" --models
+else
+    "$PY" tools/check_metal.py "$LOGS/check-metal.json" --models >> "$LOGS/check-metal.log" 2>&1 \
+        || say 'WARNING: Metal / Core ML check failed on Intel; the app will use the CPU fallback.'
+fi
 
 if [ "$SKIP_TESTS" -eq 0 ]; then
     step 'Regression tests'
