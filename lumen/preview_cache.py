@@ -123,8 +123,13 @@ class PreviewCache:
         self.memory_items = MEMORY_ITEMS
         self._memory = collections.OrderedDict()
         self._inflight = {}
+        self._view_inflight = {}
         self._writer = ThreadPoolExecutor(1, thread_name_prefix='preview-cache-write')
-        self._prefetch = ThreadPoolExecutor(1, thread_name_prefix='preview-prefetch')
+        # Neighbours are decoded side by side: each decode waits on ExifTool / LibRaw, so
+        # several in parallel use several cores and make moving to the next photo immediate.
+        from . import performance
+        self._prefetch = ThreadPoolExecutor(max(1, min(3, performance.THREADS)),
+                                            thread_name_prefix='preview-prefetch')
         self._pending = 0
         self.paused = lambda: False
         self.hits = self.misses = 0
@@ -344,7 +349,7 @@ class PreviewCache:
         return rgb.copy(), engine.located(copy.deepcopy(info), path)
 
     def prefetch(self, paths):
-        """Decode ``paths`` in the background (one at a time, skipped while ``paused()``)."""
+        """Decode ``paths`` in the background (up to three at once, skipped while ``paused()``)."""
         if not self.enabled:
             return
 
@@ -368,27 +373,49 @@ class PreviewCache:
     # -- camera views and thumbnails
 
     def view(self, path, long_edge=None):
-        """``previews.camera_view`` of ``path`` as uint8 RGB, through the cache."""
+        """``previews.camera_view`` of ``path`` as uint8 RGB, through the cache.
+
+        Concurrent requests for the same photo (the culling view and the library analysis)
+        share one decode instead of starting ExifTool and decoding twice."""
         from . import previews
         long_edge = long_edge or previews.VIEW_EDGE
         quick = Path(path).suffix.lower() in previews.QUICK
         if not self.enabled or quick or long_edge != previews.VIEW_EDGE:
             return previews.camera_view(path, long_edge)
         key, _ = stamp(path)
+        with self._lock:
+            future = self._view_inflight.get(key)
+            owner = future is None
+            if owner:
+                future = self._view_inflight[key] = Future()
+        if not owner:
+            return future.result().copy()
         try:
-            data = self._read(key, 'v')
-        except Exception:
-            log.warning('preview cache unavailable', exc_info=True)
-            data = None
-        if data is not None:
             try:
-                return previews.jpeg_view(data, None)
+                data = self._read(key, 'v')
             except Exception:
-                self._forget(key, 'v')
-        array = previews.camera_view(path, long_edge)
-        encoded = previews.encode_jpeg(array, 90)
-        self._later(self._write, key, 'v', encoded)
-        return array
+                log.warning('preview cache unavailable', exc_info=True)
+                data = None
+            if data is not None:
+                try:
+                    array = previews.jpeg_view(data, None)
+                except Exception:
+                    self._forget(key, 'v')
+                    array = None
+                if array is not None:
+                    future.set_result(array)
+                    return array
+            array = previews.camera_view(path, long_edge)
+            encoded = previews.encode_jpeg(array, 90)
+            self._later(self._write, key, 'v', encoded)
+            future.set_result(array)
+            return array
+        except BaseException as exc:
+            future.set_exception(exc)
+            raise
+        finally:
+            with self._lock:
+                self._view_inflight.pop(key, None)
 
     def thumbnail(self, path, view=None):
         """A JPEG thumbnail (≤ 320 pixels) of ``path`` as bytes, through the cache; ``view`` is a
