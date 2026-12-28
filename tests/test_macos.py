@@ -6,6 +6,7 @@ silicon Mac and are skipped elsewhere.
 """
 import copy
 import importlib.util
+import json
 import os
 import struct
 import sys
@@ -194,15 +195,20 @@ def test_exiftool_command_per_platform(monkeypatch, tmp_path):
     assert white_balance.metadata(tmp_path / 'missing.ARW') == ({}, '未安装元数据读取器')
 
 
-def _macho(minos, platform=1):
+def _macho(minos, platform=1, cpu=0x0100000C):
     command = struct.pack('<6I', 0x32, 24, platform, minos, minos, 0)
-    return struct.pack('<8I', 0xFEEDFACF, 0x0100000C, 0, 6, 1, len(command), 0, 0) + command
+    return struct.pack('<8I', 0xFEEDFACF, cpu, 0, 6, 1, len(command), 0, 0) + command
 
 
-def test_minimum_macos_scan(tmp_path):
+def _package_module():
     spec = importlib.util.spec_from_file_location('package_macos', ROOT / 'tools' / 'package_macos.py')
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
+    return package
+
+
+def test_minimum_macos_scan(tmp_path):
+    package = _package_module()
     app = tmp_path / 'Test.app' / 'Contents'
     (app / 'MacOS').mkdir(parents=True)
     (app / 'MacOS' / 'main').write_bytes(_macho(13 << 16))
@@ -216,6 +222,64 @@ def test_minimum_macos_scan(tmp_path):
     (app / 'Resources' / 'model.onnx').write_bytes(b'\x08\x07' * 10)
     version, found = package.minimum(tmp_path / 'Test.app')
     assert version == '14.2' and len(found) == 3
+
+
+def test_minimum_macos_scan_reads_the_build_architectures_slice(tmp_path, monkeypatch):
+    package = _package_module()
+    arm = _macho(12 << 16, cpu=package.ARM64)
+    intel = _macho((14 << 16) | (2 << 8), cpu=package.X86_64)
+    universal = (struct.pack('>2I', 0xCAFEBABE, 2)
+                 + struct.pack('>5I', package.ARM64, 0, 48, len(arm), 0)
+                 + struct.pack('>5I', package.X86_64, 0, 48 + len(arm), len(intel), 0)
+                 + arm + intel)
+    binary = tmp_path / 'universal.dylib'
+    binary.write_bytes(universal)
+    monkeypatch.setattr(package, 'ARCH', package.ARM64)
+    assert package.macho_minimum(binary) == (12, 0, 0)
+    monkeypatch.setattr(package, 'ARCH', package.X86_64)
+    assert package.macho_minimum(binary) == (14, 2, 0)
+    thin = tmp_path / 'intel.dylib'
+    thin.write_bytes(intel)
+    assert package.macho_minimum(thin) == (14, 2, 0)
+
+
+def test_smoke_check_relaxes_metal_only_when_asked(monkeypatch, tmp_path):
+    package = _package_module()
+    report = tmp_path / 'report.json'
+    report.write_text(json.dumps(dict(ok=True, backend='CPU (Metal kernel unavailable)',
+                                      enhance='CPUExecutionProvider', compute='CPU',
+                                      natural_language={'speech_download_mb': 60})), encoding='utf-8')
+    monkeypatch.delenv('LUMEN_ALLOW_CPU_PIXELS', raising=False)
+    monkeypatch.delenv('LUMEN_ALLOW_CPU_AI', raising=False)
+    with pytest.raises(SystemExit):
+        package.check_smoke(report)
+    monkeypatch.setenv('LUMEN_ALLOW_CPU_PIXELS', '1')
+    with pytest.raises(SystemExit):
+        package.check_smoke(report)
+    monkeypatch.setenv('LUMEN_ALLOW_CPU_AI', '1')
+    package.check_smoke(report)
+
+
+def test_macos_build_selects_requirements_by_architecture():
+    command = (ROOT / 'run-source.command').read_text(encoding='utf-8')
+    build = (ROOT / 'tools' / 'build_macos.sh').read_text(encoding='utf-8')
+    spec = (ROOT / 'LumenRAW-macOS.spec').read_text(encoding='utf-8')
+    assert 'requirements-macos.txt' in command and 'requirements-macos-x86_64.txt' in command
+    assert 'requirements-macos-x86_64.txt' in build and 'LUMEN_ALLOW_CPU_PIXELS=1' in build
+    assert 'LUMEN_MACOS_ARCH' in spec and 'target_arch=arch' in spec
+
+    def pins(name):
+        found = {}
+        for line in (ROOT / name).read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '==' in line:
+                key, value = line.split('==', 1)
+                found[key] = value
+        return found
+    arm, intel = pins('requirements-macos.txt'), pins('requirements-macos-x86_64.txt')
+    assert intel['onnxruntime'] == '1.23.2'          # last release with a macOS x86_64 wheel
+    assert arm['rawpy'] == intel['rawpy'] and arm['av'] == intel['av']
+    assert {name for name in arm if arm[name] != intel.get(name)} == {'onnxruntime'}
 
 
 def test_file_open_events_are_batched(qapp_offscreen):
