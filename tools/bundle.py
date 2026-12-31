@@ -117,7 +117,14 @@ def asset_datas(root, platform='windows', build=None):
     root = Path(root)
     pairs = []
     for item in sorted((root / 'assets').iterdir()):
-        if item.name in SKIP_ASSETS:
+        if item.name in SKIP_ASSETS or (platform == 'macos' and item.name == 'denoise'):
+            continue
+        if item.name == 'raw23':
+            # Keep Windows DLLs and macOS Mach-O libraries out of each other's bundles.
+            # The macOS spec collects the signed bridge as a binary.
+            pairs.extend((str(f), 'assets/raw23') for f in sorted(item.iterdir())
+                         if f.is_file() and f.suffix != '.dylib'
+                         and (platform == 'windows' or f.suffix != '.dll'))
             continue
         if item.name == 'exiftool' and platform in ('macos', 'linux'):
             # Windows' exiftool.exe with its Strawberry Perl is not shipped on macOS or Linux;

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -77,7 +78,7 @@ def install_archive(archive, root, manifest):
 #: 2.0.0: the culling hints' face models (YuNet from OpenCV Zoo on GitHub, MediaPipe Face Mesh).
 #: 2.1.0: AI removal, picked objects and landscape masks.
 DIRECT_MANIFESTS = ('assets/speech-assets.json', 'assets/culling-assets.json', 'assets/editing-assets.json')
-if os.name == 'nt':
+if os.name == 'nt' or sys.platform == 'darwin':
     DIRECT_MANIFESTS += ('assets/enhancement-assets.json',)
 DIRECT_HOSTS = ('https://huggingface.co/', 'https://github.com/')
 
@@ -105,7 +106,14 @@ def install_direct(root, manifest):
 
 
 def direct_manifests():
-    return [json.loads((ROOT / name).read_text(encoding='utf8')) for name in DIRECT_MANIFESTS if (ROOT / name).is_file()]
+    manifests = []
+    for name in DIRECT_MANIFESTS:
+        if (ROOT / name).is_file():
+            data = json.loads((ROOT / name).read_text(encoding='utf8'))
+            if sys.platform == 'darwin' and name == 'assets/enhancement-assets.json':
+                data['files'] = [f for f in data['files'] if f['path'].startswith('assets/super/')]
+            manifests.append(data)
+    return manifests
 
 
 def main():

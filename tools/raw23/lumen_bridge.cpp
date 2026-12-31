@@ -1,9 +1,15 @@
-// Windows x64 bridge. Only this file sees the snapshot's LibRaw ABI.
+// Private bridge. Only this file sees the snapshot's LibRaw ABI.
 #include "libraw/libraw.h"
 #include <cstring>
 #include <memory>
 #include <algorithm>
+#ifdef _WIN32
 #define API extern "C" __declspec(dllexport)
+using PathChar = wchar_t;
+#else
+#define API extern "C" __attribute__((visibility("default")))
+using PathChar = char;
+#endif
 
 struct Frame {
     int width, height, left, top, flip, crop_left, crop_top, crop_width, crop_height;
@@ -11,7 +17,7 @@ struct Frame {
     float gains[4], xyz[4][3];
 };
 
-API LibRaw *lumen_open(const wchar_t *path, int sony, int half, Frame *frame) noexcept {
+API LibRaw *lumen_open(const PathChar *path, int sony, int half, Frame *frame) noexcept {
     try {
 #ifdef LIBRAW_USE_OPENMP
         omp_set_num_threads(std::min(8, omp_get_max_threads()));

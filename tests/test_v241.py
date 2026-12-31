@@ -48,11 +48,11 @@ def test_sensor_copy_keeps_original_snapshots_and_adjustments(tmp_path):
     assert state['develop']['mode']=='linear' and state['white_balance']['kelvin'] is None
 
 
-@pytest.mark.parametrize('pattern',['A7M5/full_compressed.ARW','Z50_2/*0061*.NEF'])
+@pytest.mark.parametrize('pattern',['A7M5/full_compressed.ARW','Z50_2/*0061*.NEF','Nikon_Z8_raw_high_efficiency_hight.NEF'])
 def test_legacy_vs_native_same_photo_and_cache(tmp_path, monkeypatch, pattern):
     path = next(Path(os.getenv('LUMEN_SAMPLES','samples')).glob(pattern),None)
     if not path or not raw_snapshot.header(path):
-        pytest.skip('Windows RAW sample/decoder absent')
+        pytest.skip('RAW sample or snapshot decoder absent')
     path=path.resolve()
     cache=preview_cache.PreviewCache(tmp_path/'cache',limit=128)
     monkeypatch.setattr(preview_cache,'_default',cache)

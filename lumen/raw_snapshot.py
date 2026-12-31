@@ -1,8 +1,9 @@
-"""Private ABI for the Windows LibRaw 202611 snapshot. rawpy keeps its own library."""
+"""Private ABI for the LibRaw 202611 snapshot. rawpy keeps its own library."""
 import ctypes as C
 from functools import lru_cache
 import logging
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,10 +19,29 @@ class _Frame(C.Structure):
     _fields_ = [(k, C.c_int) for k in _FIELDS] + [('gains', C.c_float * 4), ('xyz', C.c_float * 12)]
 
 
+def library_path():
+    if sys.platform == 'darwin':
+        return FOLDER / 'liblumen_raw23.dylib'
+    if os.name == 'nt':
+        return FOLDER / 'lumen_raw23.dll'
+    return None
+
+
+def available():
+    path = library_path()
+    return os.getenv('LUMEN_RAW23', '1') != '0' and path is not None and path.is_file()
+
+
+def _filename(path):
+    path = str(Path(path).resolve())
+    return os.fsencode(path) if sys.platform == 'darwin' else path
+
+
 @lru_cache(maxsize=1)
 def _library():
-    lib = C.CDLL(str(FOLDER / 'lumen_raw23.dll'))
-    lib.lumen_open.argtypes = C.c_wchar_p, C.c_int, C.c_int, C.POINTER(_Frame)
+    lib = C.CDLL(str(library_path()))
+    path_type = C.c_char_p if sys.platform == 'darwin' else C.c_wchar_p
+    lib.lumen_open.argtypes = path_type, C.c_int, C.c_int, C.POINTER(_Frame)
     lib.lumen_open.restype = C.c_void_p
     lib.lumen_pixels.argtypes = C.c_void_p, C.c_void_p, C.c_size_t
     lib.lumen_pixels.restype = C.c_int
@@ -77,12 +97,12 @@ class SensorFrame(Header):
 
 def sony_preview(path):
     """ARW6: extract the camera JPEG without unpacking any sensor pixels."""
-    if os.name != 'nt' or os.getenv('LUMEN_RAW23', '1') == '0':
+    if not available():
         return None
     try:
         lib = _library()
         frame = _Frame()
-        handle = lib.lumen_open(str(Path(path).resolve()), 1, -1, C.byref(frame))
+        handle = lib.lumen_open(_filename(path), 1, -1, C.byref(frame))
         if not handle:
             return None
         try:
@@ -115,12 +135,12 @@ def header(path):
 
 def open_sensor(path, half, *, metadata_only=False):
     """Only accept validated ARW6 or Nikon HE decoder output. None keeps the previous fallback."""
-    if os.name != 'nt' or os.getenv('LUMEN_RAW23', '1') == '0':
+    if not available():
         return None
     try:
         lib = _library()
         frame = _Frame()
-        handle = lib.lumen_open(str(Path(path).resolve()), Path(path).suffix.lower() == '.arw',
+        handle = lib.lumen_open(_filename(path), Path(path).suffix.lower() == '.arw',
                                 -1 if metadata_only else int(bool(half)), C.byref(frame))
         if not handle:
             return None

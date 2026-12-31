@@ -76,8 +76,7 @@ def stamp(path, mode='auto'):
     text = f'{os.path.normcase(str(resolved))}|{status.st_size}|{status.st_mtime_ns}|{FORMAT}|{__version__}|{language()}'
     if resolved.suffix.lower() in ('.arw', '.nef'):
         from . import raw_snapshot
-        enabled = os.name == 'nt' and os.getenv('LUMEN_RAW23', '1') != '0'
-        available = enabled and (raw_snapshot.FOLDER / 'lumen_raw23.dll').is_file()
+        available = raw_snapshot.available()
         # Auto only persists successful sensor reads, so reuse those entries
         # after opening a project with a recorded RAW source (and vice versa).
         stored_mode = 'auto' if mode == 'sensor' else mode

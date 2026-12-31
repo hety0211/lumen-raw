@@ -1,4 +1,4 @@
-"""Sensor decode and SR contracts of the 2.4.0 Windows release."""
+"""Sensor decode and SR contracts on Windows and macOS."""
 from pathlib import Path
 import os
 import threading
@@ -98,8 +98,7 @@ def test_cpu_never_selects_mixed(monkeypatch):
 SAMPLES = Path(os.getenv('LUMEN_SAMPLES', 'samples'))
 
 
-@pytest.mark.skipif(os.name != 'nt' or not (raw_snapshot.FOLDER/'lumen_raw23.dll').exists(),
-                    reason='private Windows decoder absent')
+@pytest.mark.skipif(not raw_snapshot.available(), reason='private LibRaw decoder absent')
 @pytest.mark.parametrize('pattern,decoder,size', [
     ('A7M5/full_compressed.ARW', 'Sony ARW6', (7008, 4672)),
     ('A7M5/full_compressed_HQ.ARW', 'Sony ARW6', (7008, 4672)),

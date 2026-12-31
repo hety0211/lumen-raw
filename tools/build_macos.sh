@@ -31,7 +31,7 @@ mkdir -p "$LOGS"
 BUILD_LOG="$LOGS/build.log"
 STATUS="$LOGS/status.txt"
 echo "LUMEN RAW $VERSION macOS build $(date '+%Y-%m-%dT%H:%M:%S')" > "$BUILD_LOG"
-export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8 ORT_DISABLE_TELEMETRY=1
 
 say() { echo "$*" | tee -a "$BUILD_LOG"; }
 step() { say ""; say "==== $1  [$(date '+%H:%M:%S')] ===="; echo "running: $1" > "$STATUS"; }
@@ -59,6 +59,9 @@ run 'probe runtime' "$BUILD_LOG" "$PY" -c "import onnxruntime as o, PySide6.QtMu
 "$PY" -m pip freeze > "$LOGS/pip-freeze.txt"
 sw_vers | tee -a "$BUILD_LOG"
 sysctl -n machdep.cpu.brand_string | tee -a "$BUILD_LOG"
+
+step 'LibRaw sensor decoder'
+run 'build private LibRaw bridge' "$BUILD_LOG" "$PY" tools/raw23/build_macos.py
 
 step 'Runtime assets'
 run 'runtime assets' "$BUILD_LOG" "$PY" tools/fetch_assets.py

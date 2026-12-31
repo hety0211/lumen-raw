@@ -36,6 +36,7 @@ exports/
 outputs/
 diagnostics/
 .venv-macos/
+assets/raw23/liblumen_raw23.dylib
 .venv-linux/
 *.dmg
 assets/models/sensevoice/

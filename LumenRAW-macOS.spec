@@ -28,7 +28,7 @@ assets += [(str(path), 'models') for path in bundle.model_files(root)]
 
 a = Analysis(
     [str(root / 'main.py')], pathex=[str(root)],
-    binaries=raw_binaries + ort_binaries,
+    binaries=raw_binaries + ort_binaries + [(str(root/'assets'/'raw23'/'liblumen_raw23.dylib'), 'assets/raw23')],
     datas=assets + [(str(root / 'lumen' / 'locales'), 'lumen/locales')] + raw_data + ort_data + collect_data_files('tifffile'),
     hiddenimports=raw_hidden + ort_hidden + ['PIL.ImageCms', 'objc', 'Foundation', 'Metal', 'PySide6.QtMultimedia',
                                              'PySide6.QtNetwork'],

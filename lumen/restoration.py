@@ -2,6 +2,7 @@
 from functools import lru_cache
 import logging
 import os
+import sys
 import cv2
 import numpy as np
 from . import ai_models,large_image,compute
@@ -40,12 +41,12 @@ def _mixed_session(path):
 
 
 def _mixed_model(scale, cuda):
-    if not cuda or os.name != 'nt' or compute.requested_mode() == 'cpu' or os.getenv('LUMEN_SR_FP16') == '0':
+    if not cuda or (os.name != 'nt' and sys.platform != 'darwin') or compute.requested_mode() == 'cpu' or os.getenv('LUMEN_SR_FP16') == '0':
         return None
     adapter = compute.preferred_adapter()
     if adapter is None:
         return None
-    # Fixed shapes avoid DirectML recompiles. A 2x model starts with pixel unshuffle.
+    # Fixed shapes avoid DirectML and Core ML recompiles. A 2x model starts with pixel unshuffle.
     side = 192 if scale == 4 else (512 if adapter[2] >= 6 * 2**30 else 384)
     path = ai_models.ASSETS / 'super' / f'x{scale}hs{side}.onnx'
     return (side, path) if path.is_file() else None
@@ -57,13 +58,28 @@ def _nafnet_session(path, accelerated):
 
 
 def _nafnet_model(accelerated):
-    """The fixed Windows models have BF16 operands and FP32 arithmetic."""
-    if os.name != 'nt' or os.getenv('LUMEN_NAFNET_BF16') == '0':
+    """The fixed Windows graphs have BF16 operands and FP32 arithmetic."""
+    if os.name != 'nt' or sys.platform == 'darwin' or os.getenv('LUMEN_NAFNET_BF16') == '0':
         return None
     adapter = compute.preferred_adapter() if accelerated else None
     side = 512 if adapter and adapter[2] >= 6 * 2**30 else 320
     path = ai_models.ASSETS / 'denoise' / f'nafnet-bf16-{side}.onnx'
     return (side, path) if path.is_file() else None
+
+
+def _coreml_nafnet(accelerated, shape):
+    """Reuse one Core ML input shape, including partial edge tiles.
+
+    The DirectML model emulates BF16 with arithmetic that splits the Core ML graph.
+    Specialize the standard NAFNet instead, retaining the aligned tile grid.
+    """
+    if sys.platform != 'darwin' or not accelerated or compute.requested_mode() not in ('auto', 'metal'):
+        return None
+    adapter = compute.preferred_adapter()
+    if not adapter or not ai_models.available('nafnet-sidd.onnx'):
+        return None
+    side = 512 if max(shape[:2]) > 320 and adapter[2] >= 6 * 2**30 else 320
+    return side, ai_models.path('nafnet-sidd.onnx')
 
 
 def _fixed_tile(rgb, y, x, side, pad, *, nafnet=False):
@@ -178,16 +194,17 @@ def denoise(rgb,amount=70,cuda=True,progress=None,cancel=None,noise_reference=No
         return rgb[y0:y1,x0:x1].copy(),tr('NAFNet SIDD · 强度 0')
     accelerated = cuda and compute.requested_mode() != 'cpu'
     mixed = _nafnet_model(accelerated)
+    fixed = mixed or _coreml_nafnet(accelerated, rgb.shape)
     retry = ''
-    if mixed:
+    if fixed:
         try:
-            out, provider = tiled(rgb, 'denoise', 1, accelerated, progress, cancel, region=region, mixed=mixed)
+            out, provider = tiled(rgb, 'denoise', 1, accelerated, progress, cancel, region=region, mixed=fixed)
         except _RetryMixedModel:
             # Never combine a failed partial pass with a different precision.
             logging.getLogger(__name__).warning('Retrying NAFNet with the standard graph', exc_info=True)
-            mixed = None
+            fixed = mixed = None
             retry = ' · ' + tr('加速模型不可用，已改用标准模型。')
-    if mixed is None:
+    if fixed is None:
         out, provider = tiled(rgb, 'denoise', 1, cuda, progress, cancel, region=region)
     precision = tr('混合 BF16（FP32 运算）') if mixed else tr('标准精度')
     if region:
