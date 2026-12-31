@@ -20,6 +20,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+from .photo_cache import SharedReads
+
+_jpegs = SharedReads(64 * 1024**2)
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +85,18 @@ EXIF_FLIP = {1: 0, 3: 3, 6: 6, 8: 5}
 
 
 def exiftool_jpeg(path):
+    """Share the compressed bytes for the strip, fit view and 100% view."""
+    def read():
+        if Path(path).suffix.lower() == '.arw':
+            from . import raw_snapshot
+            result = raw_snapshot.sony_preview(path)
+            if result is not None:
+                return result
+        return _external_jpeg(path)
+    return _jpegs.file(path, read, lambda v: len(v[0]) if v else 0)
+
+
+def _external_jpeg(path):
     """``(jpeg bytes, flip, (width, height) or None)`` of the largest embedded JPEG, read with
     ExifTool, for RAW files LibRaw cannot open at all (2.3.2: Sony "Compressed RAW 2" of the
     ILCE-7M5); ``(width, height)`` is the camera's picture size (DefaultCropSize).  None without

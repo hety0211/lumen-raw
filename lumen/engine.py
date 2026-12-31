@@ -130,10 +130,44 @@ def resize_region(image, size, area):
     return horizontal[np.searchsorted(rows, ys)] * b0[:, None] + horizontal[np.searchsorted(rows, ys1)] * b1[:, None]
 
 
-def load_image(path, preview_limit=1600, develop_reference=False, clip=False):
+def decode_mode(path, edits):
+    """Only *initialized* edits may imply an old JPEG-based project.
+
+    The 2.4.0 UI keeps the camera curve and the as-shot WB when the user
+    selects linear. A pre-2.4 JPEG fallback has neither. For an ambiguous
+    old recipe let the old decoder try first, so lossless RAW stays RAW.
+    """
+    if edits is None or Path(path).suffix.lower() not in ('.arw', '.nef'):
+        return 'auto'
+    if edits.get('decode_source') in ('embedded', 'sensor'):
+        return edits['decode_source']
+    profile = edits.get('develop', {})
+    if (profile.get('mode') == 'linear' and profile.get('curve', develop.IDENTITY) == develop.IDENTITY
+            and not edits.get('white_balance', {}).get('camera_kelvin')):
+        return 'legacy'
+    # Old, deliberately linear RAW edits retain a non-identity camera
+    # curve. Do not silently substitute a JPEG if the decoder goes missing.
+    if profile.get('curve', develop.IDENTITY) != develop.IDENTITY:
+        return 'sensor'
+    return 'auto'
+
+
+def bind_source(info, *states):
+    """The source belongs to the document, including its undo states."""
+    if info.get('embedded'):
+        mode = 'embedded'
+    elif info.get('raw_decoder'):
+        mode = 'sensor'
+    else:
+        return
+    for state in states:
+        state['decode_source'] = mode
+
+
+def load_image(path, preview_limit=1600, develop_reference=False, clip=False, *, edits=None):
     """``_load_image`` with the photo's position from its XMP sidecar (2.1.2): a position chosen
     on the map wins over the camera's GPS."""
-    rgb, info = _load_image(path, preview_limit, develop_reference, clip)
+    rgb, info = _load_image(path, preview_limit, develop_reference, clip, mode=decode_mode(path, edits))
     return rgb, located(info, path)
 
 
@@ -165,7 +199,7 @@ def _open_raw(path):
     return raw
 
 
-def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
+def _load_image(path, preview_limit=1600, develop_reference=False, clip=False, *, mode='auto'):
     """RAW remains linear. Export decodes again at full resolution.
 
     The camera develop reference is derived for previews, or on request for a full decode
@@ -186,6 +220,18 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
         import rawpy
         from . import raw_snapshot
         snapshot = None
+
+        def fallback(metadata=None, known=True):
+            if mode == 'sensor':
+                raise ValueError(tr('此工程需要 RAW 解码器，无法用内嵌 JPEG 替代。'))
+            pixels, embedded = load_embedded(path, preview_limit, info, metadata, known)
+            if mode in ('legacy', 'embedded') and preview_limit and raw_snapshot.header(path):
+                embedded['can_upgrade_raw'] = True
+                embedded['note'] = tr('为保留工程效果，继续使用内嵌 JPEG。可另存为 RAW 工程。')
+            return pixels, embedded
+
+        if mode == 'embedded':
+            return fallback()
         if path.suffix.lower() == '.arw':
             # Keep the established rawpy path for every ARW it can already unpack.
             with ThreadPoolExecutor(1, thread_name_prefix='arw-tags') as reader:
@@ -197,18 +243,18 @@ def _load_image(path, preview_limit=1600, develop_reference=False, clip=False):
                     if opened is not None:
                         opened.close()
                     raise
-            if opened is None and tags.get('Model') in (None, 'ILCE-7M5'):
+            if opened is None and mode != 'legacy' and tags.get('Model') in (None, 'ILCE-7M5'):
                 snapshot = opened = raw_snapshot.open_sensor(path, preview_limit)
         else:
             tags, warning = white_balance.metadata(path)
             if path.suffix.lower() == '.nef' and tags.get('NEFCompression') in NIKON_HIGH_EFFICIENCY:
-                snapshot = opened = raw_snapshot.open_sensor(path, preview_limit)
+                snapshot = opened = None if mode == 'legacy' else raw_snapshot.open_sensor(path, preview_limit)
                 if opened is None:
-                    return load_embedded(path, preview_limit, info, (tags, warning))
+                    return fallback((tags, warning))
             else:
                 opened = _open_raw(path)
         if opened is None:
-            return load_embedded(path, preview_limit, info, (tags, warning), known=False)
+            return fallback((tags, warning), known=False)
         with opened as raw:
             # 2.3.2: before postprocess, which changes ``raw.sizes`` of a half-size decode.
             area, flip = picture_area(raw, path), raw.sizes.flip
@@ -817,8 +863,9 @@ class Backend:
 
     def _tonal2(self, image, a, spec):
         if self.gpu_version2 and not color.wide(spec.space):
-            result = self._gpu('tonal2', image, gpu_graphs.tonal2_inputs(a, spec, image.shape))
-            if result is not None:
+            inputs = gpu_graphs.tonal2_inputs(a, spec, image.shape)
+            result = self._gpu('tonal2', image, inputs)
+            if result is not None and self._shadows_ok(image, result, None, spec, a, inputs):
                 return result
         compute.state.report('CPUExecutionProvider', detail=tr('{threads} 线程 · NumPy 光影显影', threads=performance.THREADS))
         return in_strips(image, lambda block, y0, y1: tone.tonal(block, a, strip_spec(spec, image.shape, y0, y1)))
@@ -832,7 +879,7 @@ class Backend:
             if self.gpu_version2:
                 kind = 'color2lab' if gpu_graphs.lab_stage(edits) else 'color2'
                 result = self._gpu(kind, image, gpu_graphs.color2_inputs(edits))
-                if result is not None:
+                if result is not None and self._shadows_ok(image, result, edits):
                     return result
         elif self.gpu_pointwise:
             result = self._gpu('color', image, gpu_graphs.color_inputs(edits))
@@ -840,27 +887,43 @@ class Backend:
                 return result
         return cpu_color_stage(image, edits)
 
-    @staticmethod
-    def _lost_shadows(image, result, edits, spec):
-        """Confirm suspicious black areas against the actual CPU pointwise pipeline.
+    def _shadows_ok(self, image, result, edits=None, spec=None, adjustments=None, inputs=None):
+        """Check black and almost-black output against the same stage on CPU (#23).
 
-        Only sample the independent-pixel case. A spatial tone context cannot be
-        reproduced on scattered pixels. Keep genuine blacks and deliberate edits.
+        Local exposure coefficients are sampled at the original positions, not
+        resized to the list of pixels. This also covers the two separate passes
+        used with sharpening/denoising. Never lift intended blacks.
         """
-        if spec.context is not None or tone.needs_context(edits['adjustments']):
-            return False
-        sample = result[::8, ::8]
-        black = (sample[..., 0] == 0) & (sample[..., 1] == 0) & (sample[..., 2] == 0)
-        if not black.any():
-            return False
-        source = image[::8, ::8][black]
-        source = source[color.luminance(source) > .0001]
-        if not len(source):
-            return False
-        # Bounded even when a whole exposure was intentionally taken to black.
-        check = source[::max(1, (len(source) + 255) // 256)][None]
-        reference = color_stage(tone.tonal(check, edits['adjustments'], spec), edits)
-        return bool(reference.max() > 2 / 255)
+        for start in range(0, len(result), 512):
+            block = result[start:start + 512:4, ::4]
+            dark = (block[..., 0] <= 4/255) & (block[..., 1] <= 4/255) & (block[..., 2] <= 4/255)
+            if not dark.any():
+                continue
+            # Bound the CPU comparison even for a night sky. Include the most
+            # luminous input among the candidates so large black borders cannot
+            # hide a smaller patch of lost detail.
+            source = image[start:start + 512:4, ::4]
+            light = color.luminance(source)
+            indices = np.flatnonzero(dark & (light > 0))
+            if not indices.size:
+                continue
+            if indices.size > 512:
+                brightest = indices[light.ravel()[indices].argmax()]
+                indices = np.append(indices[::(indices.size + 510) // 511], brightest)
+            rows, cols = np.unravel_index(indices, dark.shape)
+            reference = source[rows, cols][None]
+            if spec is not None:
+                local = None
+                if spec.context is not None and tone.needs_context(adjustments):
+                    local = inputs['local_ab'][:, start + 4 * rows, 4 * cols, :]
+                reference = tone.tonal(reference, adjustments, spec, coefficients=local)
+            if edits is not None:
+                reference = color_stage(reference, edits)
+            if np.any(reference[0] - block[rows, cols] > 2 / 255):
+                self._disable_gpu(tr('{gpu_label} 运行失败，自动回退 CPU：', gpu_label=self.gpu_label)
+                                  + 'GPU/CPU shadow mismatch')
+                return False
+        return True
 
     def fused(self, image, edits, spec=None):
         """Tonal + color in one GPU pass; only valid without spatial detail tools."""
@@ -869,11 +932,8 @@ class Backend:
             if self.gpu_version2:
                 inputs = dict(gpu_graphs.tonal2_inputs(a, spec, image.shape), **gpu_graphs.color2_inputs(edits))
                 result = self._gpu('fused2lab' if gpu_graphs.lab_stage(edits) else 'fused2', image, inputs)
-                if result is not None:
-                    if not self._lost_shadows(image, result, edits, spec):
-                        return result
-                    self._disable_gpu(tr('{gpu_label} 运行失败，自动回退 CPU：', gpu_label=self.gpu_label)
-                                      + 'GPU/CPU shadow mismatch')
+                if result is not None and self._shadows_ok(image, result, edits, spec, a, inputs):
+                    return result
             return cpu_color_stage(self.tonal(image, a, spec), edits)
         if self.gpu_pointwise:
             inputs = dict(gpu_graphs.tonal_inputs(a), **gpu_graphs.color_inputs(edits))
@@ -1683,11 +1743,13 @@ def crop_rotate(image, edits):
     return np.ascontiguousarray(flipped(np.rot90(x, -edits['rotation']), edits))
 
 
-def super_resolve(rgb, scale=2, model_path=None, use_cuda=True, progress=None, cancel=None):
+def super_resolve(rgb, scale=2, model_path=None, use_cuda=True, progress=None, cancel=None, *, region=None):
     h, w = rgb.shape[:2]
     if scale not in (1, 2, 4):
         raise ValueError(tr('仅支持 1×、2× 或 4×。'))
-    if h * w * scale * scale > MAX_EXPORT_PIXELS:
+    if region is not None and model_path != ':builtin:':
+        raise ValueError(tr('无效预览区域。'))
+    if region is None and h * w * scale * scale > MAX_EXPORT_PIXELS:
         raise ValueError(tr('放大后超过 4 亿像素，请先裁切或降低倍数。'))
     if scale == 1:
         return rgb, tr('原始尺寸')
@@ -1701,7 +1763,7 @@ def super_resolve(rgb, scale=2, model_path=None, use_cuda=True, progress=None, c
         path = ai_models.path('realesr-general-x4v3.onnx')
         if not path.exists():
             raise FileNotFoundError(tr('内置增强模型缺失，请重新解压完整软件包。'))
-        return onnx_super_resolve(rgb, scale, path, use_cuda, progress, cancel, native_scale=4)
+        return onnx_super_resolve(rgb, scale, path, use_cuda, progress, cancel, native_scale=4, region=region)
     if model_path:
         return onnx_super_resolve(rgb, scale, model_path, use_cuda, progress, cancel)
     # Classical single-image iterative back projection (not a neural model).
@@ -1712,7 +1774,7 @@ def super_resolve(rgb, scale=2, model_path=None, use_cuda=True, progress=None, c
     return np.clip(out, 0, 1), tr('Lanczos + 迭代反投影 · CPU')
 
 
-def onnx_super_resolve(rgb, scale, path, use_cuda, progress=None, cancel=None, native_scale=None):
+def onnx_super_resolve(rgb, scale, path, use_cuda, progress=None, cancel=None, native_scale=None, region=None):
     sess = compute.session(path,use_cuda)
     inp = sess.get_inputs()
     if len(inp) != 1 or inp[0].type != 'tensor(float)' or len(inp[0].shape) != 4:
@@ -1722,13 +1784,19 @@ def onnx_super_resolve(rgb, scale, path, use_cuda, progress=None, cancel=None, n
     if any(isinstance(n, int) for n in inp[0].shape[2:]):
         raise ValueError(tr('分块超分要求模型支持动态宽高，当前模型为固定尺寸。'))
     h, w = rgb.shape[:2]
-    out = large_image.allocate((h * scale, w * scale, 3))
+    x0, y0, x1, y1 = region or (0, 0, w, h)
+    if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h):
+        raise ValueError(tr('无效预览区域。'))
+    shape = ((y1-y0)*scale, (x1-x0)*scale, 3)
+    large_image.validate_size(shape)
+    out = large_image.allocate(shape)
     native = native_scale or scale
     tile, pad = 192, 40
-    total = ((h + tile - 1) // tile) * ((w + tile - 1) // tile)
+    ys, xs = range(y0//tile*tile, y1, tile), range(x0//tile*tile, x1, tile)
+    total = len(ys) * len(xs)
     done = 0
-    for y in range(0, h, tile):
-        for x in range(0, w, tile):
+    for y in ys:
+        for x in xs:
             if cancel is not None and cancel.is_set():
                 raise InterruptedError(tr('已取消增强'))
             ey, ex = min(h, y + tile), min(w, x + tile)
@@ -1744,7 +1812,9 @@ def onnx_super_resolve(rgb, scale, path, use_cuda, progress=None, cancel=None, n
                 raise ValueError(tr('超分模型返回无效像素。'))
             if native != scale:
                 predicted = cv2.resize(predicted, ((tx - sx) * scale, (ty - sy) * scale), interpolation=cv2.INTER_AREA)
-            out[y * scale:ey * scale, x * scale:ex * scale] = predicted[(y - sy) * scale:(ey - sy) * scale, (x - sx) * scale:(ex - sx) * scale]
+            a, b, c, d = max(x,x0), max(y,y0), min(ex,x1), min(ey,y1)
+            out[(b-y0)*scale:(d-y0)*scale, (a-x0)*scale:(c-x0)*scale] = \
+                predicted[(b-sy)*scale:(d-sy)*scale, (a-sx)*scale:(c-sx)*scale]
             done += 1
             if progress:
                 progress(done, total)

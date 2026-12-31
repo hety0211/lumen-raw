@@ -238,7 +238,7 @@ class AutoMaskMixin:
         self.fine_pending.update(r for _,r in items)
         self.refresh_fine_button()
         if self.detail_source is None:
-            self.detail_source=viewport.DetailSource(self.source_path)
+            self.detail_source=viewport.DetailSource(self.source_path, self.edits)
         holder,token,corrections=self.detail_source,self.document_token,copy.deepcopy(self.edits)
         width=self.info.get('width') or self.source.shape[1]
         height=self.info.get('height') or self.source.shape[0]
@@ -304,6 +304,9 @@ class AutoMaskMixin:
         self.develop_hint=QLabel(tr('RAW 默认以相机预览为亮度与色彩参考，曝光与饱和度滑块仍从 0 开始。'))
         self.develop_hint.setObjectName('subtle');self.develop_hint.setWordWrap(True)
         layout.addWidget(self.develop_hint)
+        self.raw_copy_button = self.button(tr('对比并另存 RAW 工程…'), self.save_raw_copy)
+        self.raw_copy_button.hide()
+        layout.addWidget(self.raw_copy_button)
         # 1.6.0: process version of the recipe; projects from 1.x keep version 1 until upgraded.
         row=QHBoxLayout()
         self.process_label=QLabel();self.process_label.setObjectName('subtle');self.process_label.setWordWrap(True)

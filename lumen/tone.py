@@ -194,7 +194,7 @@ def _signed_linear(x):
     return np.sign(x) * color.srgb_to_linear(np.abs(x))
 
 
-def tonal(image, a, spec_):
+def tonal(image, a, spec_, *, coefficients=None):
     """NumPy reference of the process-2 tone stage: scene-linear sRGB primaries in, display values
     0–1 of the output space (``spec_.space``, sRGB by default) out."""
     x = np.asarray(image, np.float32) * (white_balance_gains(a) * np.float32(2 ** a['exposure']))
@@ -203,7 +203,8 @@ def tonal(image, a, spec_):
     stops = None
     if a['shadows'] or a['highlights']:
         if spec_.context is not None:
-            coefficients = maps(spec_, x.shape, a['exposure'])
+            if coefficients is None:
+                coefficients = maps(spec_, x.shape, a['exposure'])
             base = np.exp2(coefficients[..., 0] * np.log2(np.maximum(y, FLOOR)) + coefficients[..., 1])
         else:
             base = np.maximum(y, FLOOR)

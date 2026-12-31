@@ -247,7 +247,7 @@ class ResolutionMixin:
         cy = np.mean([t[1] for t in view.tiles]) + .5
         rect = min(rects, key=lambda r: ((r[0] + r[2]) / 2 - cx) ** 2 + ((r[1] + r[3]) / 2 - cy) ** 2)
         if self.detail_source is None:
-            self.detail_source = viewport.DetailSource(self.source_path)
+            self.detail_source = viewport.DetailSource(self.source_path, self.edits)
         holder, token, cancel = self.detail_source, self.document_token, threading.Event()
         request = dict(edits=copy.deepcopy(self.edits), backend=self.backend, level=view.level, final=view.final,
                        blocks=[(kind, key, rect)], proxy=self.source,

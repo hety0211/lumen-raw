@@ -319,7 +319,9 @@ def prepare_keyframe(path, edits, initialized):
     when it was never opened (as opening it in the editor would set them)."""
     from . import lens, model, preview_cache
     edits = copy.deepcopy(edits) if edits else model.recipe()
-    _, info = preview_cache.default().load(path)
+    from . import engine
+    _, info = preview_cache.default().load(path, edits if initialized else None)
+    engine.bind_source(info, edits)
     if not initialized:
         edits['white_balance'] = copy.deepcopy(info.get('white_balance', edits['white_balance']))
         edits['develop'] = copy.deepcopy(info.get('develop', edits['develop']))
@@ -328,14 +330,14 @@ def prepare_keyframe(path, edits, initialized):
     return edits
 
 
-def decode(path, need):
+def decode(path, need, edits=None):
     """``(rgb, info)`` with the long edge at least ``need`` pixels (or the full size): LibRaw's
     half-size decode when that is enough, which is about twice as fast."""
     from . import engine
     full = max(photo_size(path))
     if need * 2 <= full:
-        return engine.load_image(path, int(math.ceil(need)))
-    rgb, info = engine.load_image(path, None)
+        return engine.load_image(path, int(math.ceil(need)), edits=edits)
+    rgb, info = engine.load_image(path, None, edits=edits)
     if need < full:
         rgb = engine.resize_limit(rgb, int(math.ceil(need)))
     return rgb, info
@@ -348,7 +350,7 @@ def load(path, edits, size, aspect):
     fw, fh = frame_size(edits, full)
     bw, bh = aspect_box(fw, fh, aspect)
     scale = max(width / bw, height / bh)
-    return decode(path, max(full) * min(1., scale * 1.05))
+    return decode(path, max(full) * min(1., scale * 1.05), edits)
 
 
 def render(path, edits, size, aspect, backend, loaded=None):
@@ -578,6 +580,13 @@ def run(frames, options, backend, progress=lambda done, total, text: None, cance
 
     def prepare(index):
         edits = recipe_at(index, keyframes)
+        if index not in keyframes:
+            # Interpolate colour, never another frame's choice of decoder.
+            edits.pop('decode_source', None)
+            if frames[index].get('initialized'):
+                source = (frames[index].get('edits') or {}).get('decode_source')
+                if source:
+                    edits['decode_source'] = source
         if offsets[index]:
             exposure = edits['adjustments']['exposure'] + offsets[index]
             edits['adjustments']['exposure'] = float(np.clip(exposure, -5, 5))

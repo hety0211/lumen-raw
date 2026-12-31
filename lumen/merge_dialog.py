@@ -37,7 +37,8 @@ def run_records(records,kind,requested_reference=None,preview=True,use_edits=Fal
     previews=[];infos=[]
     for i,record in enumerate(records):
         merge.notify(progress,int(10*i/len(records)),tr('读取照片 {v} / {n_records}：{name}', v=i+1, n_records=len(records), name=Path(record["path"]).name),cancel)
-        source,info=engine.load_image(record['path'],1400);previews.append(source);infos.append(info)
+        saved = record['edits'] if use_edits and record.get('initialized') else None
+        source,info=engine.load_image(record['path'],1400,edits=saved);previews.append(source);infos.append(info)
     reference=reference_index(infos,requested_reference)
     if not preview and kind!='panorama':merge.check_memory(infos[reference]['width']*infos[reference]['height'],len(records))
     shared_develop=infos[reference].get('develop',model.recipe()['develop'])
@@ -47,7 +48,8 @@ def run_records(records,kind,requested_reference=None,preview=True,use_edits=Fal
         edits=copy.deepcopy(record['edits']) if use_edits else model.recipe()
         if not use_edits:edits['develop']=copy.deepcopy(shared_develop)
         elif not record.get('initialized',False):edits['develop']=copy.deepcopy(infos[i].get('develop',edits['develop']))
-        source=previews[i] if preview else engine.load_image(record['path'],None)[0]
+        engine.bind_source(infos[i], edits)
+        source=previews[i] if preview else engine.load_image(record['path'],None,edits=edits)[0]
         frames.append(engine.process(source,edits,engine.Backend('cpu')))
         if i==reference:
             from . import lens

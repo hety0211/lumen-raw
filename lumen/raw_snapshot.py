@@ -75,6 +75,38 @@ class SensorFrame(Header):
         self.close()
 
 
+def sony_preview(path):
+    """ARW6: extract the camera JPEG without unpacking any sensor pixels."""
+    if os.name != 'nt' or os.getenv('LUMEN_RAW23', '1') == '0':
+        return None
+    try:
+        lib = _library()
+        frame = _Frame()
+        handle = lib.lumen_open(str(Path(path).resolve()), 1, -1, C.byref(frame))
+        if not handle:
+            return None
+        try:
+            data = C.c_void_p()
+            count = lib.lumen_thumb(handle, C.byref(data))
+            if not count or not data:
+                return None
+            jpeg = C.string_at(data, count)
+            crop = Header(frame).camera_crop
+            size = crop[2:] if crop else (frame.width, frame.height)
+            # Reject thumbnail-only streams. ExifTool may find a larger one.
+            import io
+            from PIL import Image
+            with Image.open(io.BytesIO(jpeg)) as thumb:
+                if thumb.width * thumb.height < .5 * size[0] * size[1]:
+                    return None
+            return jpeg, frame.flip, size
+        finally:
+            lib.lumen_close(handle)
+    except (OSError, AttributeError, ValueError):
+        log.debug('ARW6 preview unavailable', exc_info=True)
+        return None
+
+
 def header(path):
     if Path(path).suffix.lower() in ('.arw', '.nef'):
         return open_sensor(path, False, metadata_only=True)

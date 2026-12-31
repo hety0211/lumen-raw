@@ -110,6 +110,23 @@ def _curve(linear, preview):
     return points
 
 
+def _camera_curve(linear, preview, path):
+    """Reject a clipped Nikon JPEG toe only when midtones are being lifted.
+
+    Two or more crushed shadow percentiles while the middle of the image
+    brightens are poor references for sensor detail (#23). Bound just this
+    toe with a smooth increasing floor. It starts at black, has unit slope
+    there and stays below .005 linear. Preserve existing project curves.
+    """
+    curve = _curve(linear, preview)
+    if not str(path).lower().endswith('.nef'):
+        return curve
+    clipped = sum(.0006 <= x <= .018 and y <= .25*x for x, y in curve)
+    if clipped < 2 or not any(.02 <= x <= .5 and y > x for x, y in curve):
+        return curve
+    return [[x, max(y, x / (1 + 200*x))] for x, y in curve]
+
+
 def _fallback(linear):
     from .engine import resize_limit
     # Fallback only when no embedded JPEG can be decoded; do not invent metadata.
@@ -122,7 +139,7 @@ def camera_curve(raw, linear, path=None):
     """``(curve, label)``: the tone curve that gives ``linear`` (0–1) the camera picture's brightness."""
     try:
         preview, label, _ = _preview(raw, path)
-        return _curve(linear, preview), label
+        return _camera_curve(linear, preview, path), label
     except Exception:
         return _fallback(linear)
 
@@ -136,7 +153,7 @@ def camera_reference(raw, linear, path=None):
     clipped = np.clip(linear, 0, 1)
     try:
         preview, label, own = _preview(raw, path)
-        curve = _curve(clipped, preview)
+        curve = _camera_curve(clipped, preview, path)
     except Exception:
         curve, label = _fallback(clipped)
         return dict(mode='camera', curve=curve, source=label, chroma=1.)

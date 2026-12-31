@@ -149,10 +149,10 @@ class RevisionMixin:
             self.removal_relay = _Relay(self)
         if path == self.source_path and self.source is not None:
             if self.detail_source is None:
-                self.detail_source = viewport.DetailSource(self.source_path)
+                self.detail_source = viewport.DetailSource(self.source_path, self.edits)
             holder, edits = self.detail_source, copy.deepcopy(self.edits)
         else:
-            holder, edits = viewport.DetailSource(path), copy.deepcopy(self.documents[path]['edits'])
+            holder, edits = viewport.DetailSource(path, self.documents[path]['edits']), copy.deepcopy(self.documents[path]['edits'])
         before, gains = edits['retouch'], engine._gain(edits)
         started = time.perf_counter()
         waiting = len(self.removal_queue) - 1

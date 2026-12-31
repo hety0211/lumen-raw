@@ -799,7 +799,7 @@ def _original(context, path):
     full = getattr(context, 'original', None)
     if full is not None:
         return full(path)
-    return engine.load_image(path, None)[0]
+    return engine.load_image(path, None, edits=context.edits(path) if context.initialized(path) else None)[0]
 
 
 def _fine(context, path, edits, items):
@@ -909,6 +909,8 @@ def edit_reset(context, path=None):
     fresh = model.recipe()
     for key in ('white_balance', 'develop', 'lens'):
         fresh[key] = copy.deepcopy(before[key])
+    if 'decode_source' in before:
+        fresh['decode_source'] = before['decode_source']
     fresh['lens']['enabled'] = before['lens'].get('enabled', False)
     context.apply(path, fresh, 'edit.reset')
     return _summary(path, fresh)

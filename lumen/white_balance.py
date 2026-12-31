@@ -6,6 +6,9 @@ import subprocess
 from pathlib import Path
 import numpy as np
 from .i18n import tr
+from .photo_cache import SharedReads
+
+_metadata = SharedReads(64)
 
 
 def exiftool():
@@ -39,6 +42,13 @@ def run_exiftool(command, arguments, timeout=15):
 
 
 def metadata(path):
+    """Reuse successful reads for detail, exports and AI, never cache warnings."""
+    tags, warning = _metadata.file(path, lambda: _read_tags(path),
+                                   lambda value: int(bool(value[0]) and not value[1]))
+    return dict(tags), warning
+
+
+def _read_tags(path):
     command = exiftool()
     if command is None:
         return {}, tr('未安装元数据读取器')

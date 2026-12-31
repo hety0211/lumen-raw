@@ -97,6 +97,9 @@ def validate(data):
     r = recipe()
     # Projects before 1.6.0 have no process version: they keep rendering as they always did.
     r['process'] = data.get('process', 1)
+    # Per-photo source selection, never part of a look or a copied preset.
+    if data.get('decode_source') in ('embedded', 'sensor'):
+        r['decode_source'] = data['decode_source']
     if r['process'] not in (1, 2) or isinstance(r['process'], bool):
         raise ValueError(tr('不支持的处理版本。'))
     from .watermark import validate as validate_watermark
@@ -268,6 +271,19 @@ def source_path(stored, folder):
     if os.sep == '/' and '\\' in text and not re.match(r'^[A-Za-z]:\\|^\\\\', text):
         text = text.replace('\\', '/')
     return (Path(folder) / text).resolve()
+
+
+def sensor_copy(edits, snapshots, info):
+    """Upgrade a copy and all its snapshots. Keep relative WB edits and local tools."""
+    if not info.get('raw') or not info.get('develop'):
+        raise ValueError(tr('此工程需要 RAW 解码器，无法用内嵌 JPEG 替代。'))
+    fresh, versions = copy.deepcopy((edits, snapshots))
+    for state in [fresh] + [s['edits'] for s in versions]:
+        state['decode_source'] = 'sensor'
+        state['develop'] = copy.deepcopy(info['develop'])
+        if not state['white_balance'].get('camera_kelvin') and info.get('white_balance'):
+            state['white_balance'] = copy.deepcopy(info['white_balance'])
+    return fresh, versions
 
 
 def save_project(path, source, edits, snapshots=None):

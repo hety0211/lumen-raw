@@ -163,7 +163,8 @@ def super_resolution(rgb,scale=2,cuda=True,progress=None,cancel=None,region=None
             # Retry the whole image. Never mix two networks within a frame.
             logging.getLogger(__name__).warning('Retrying super resolution with x4plus', exc_info=True)
     out,provider=tiled(rgb,'super',scale,cuda,progress,cancel,region=region)
-    return out,'Real-ESRGAN x4plus · RRDB · '+provider
+    retry = tr('加速模型不可用，已改用标准模型。') if mixed else ''
+    return out,'Real-ESRGAN x4plus · RRDB · '+provider + (' · ' + retry if retry else '')
 
 
 def denoise(rgb,amount=70,cuda=True,progress=None,cancel=None,noise_reference=None,region=None):
@@ -177,6 +178,7 @@ def denoise(rgb,amount=70,cuda=True,progress=None,cancel=None,noise_reference=No
         return rgb[y0:y1,x0:x1].copy(),tr('NAFNet SIDD · 强度 0')
     accelerated = cuda and compute.requested_mode() != 'cpu'
     mixed = _nafnet_model(accelerated)
+    retry = ''
     if mixed:
         try:
             out, provider = tiled(rgb, 'denoise', 1, accelerated, progress, cancel, region=region, mixed=mixed)
@@ -184,6 +186,7 @@ def denoise(rgb,amount=70,cuda=True,progress=None,cancel=None,noise_reference=No
             # Never combine a failed partial pass with a different precision.
             logging.getLogger(__name__).warning('Retrying NAFNet with the standard graph', exc_info=True)
             mixed = None
+            retry = ' · ' + tr('加速模型不可用，已改用标准模型。')
     if mixed is None:
         out, provider = tiled(rgb, 'denoise', 1, cuda, progress, cancel, region=region)
     precision = tr('混合 BF16（FP32 运算）') if mixed else tr('标准精度')
@@ -193,7 +196,7 @@ def denoise(rgb,amount=70,cuda=True,progress=None,cancel=None,noise_reference=No
     for y,block in large_image.strips(out):
         if cancel is not None and cancel.is_set():raise InterruptedError(tr('已取消 AI 运算'))
         block[:]=block*blend+rgb[y:y+len(block)]*(1-blend)
-    return out,tr('NAFNet SIDD · 混合 {v:.0f}% · ', v=blend*100)+precision+' · '+provider
+    return out,tr('NAFNet SIDD · 混合 {v:.0f}% · ', v=blend*100)+precision+' · '+provider+retry
 
 
 def drunet_denoise(rgb,amount=35,cuda=True,progress=None,cancel=None,noise_reference=None,region=None):

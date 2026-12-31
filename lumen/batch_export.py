@@ -134,7 +134,8 @@ def run(items, options, backend, progress, cancel):
         name = Path(path).name
         progress(round(100 * index / total), tr('正在导出 {v} / {total} · {name}', v=index + 1, total=total, name=name))
         try:
-            source, info = engine.load_image(path, None, develop_reference=not initialized)
+            source, info = engine.load_image(path, None, develop_reference=not initialized,
+                                             edits=edits if initialized else None)
             edits = copy.deepcopy(edits)
             if not initialized:
                 # As MainWindow.open_path does for a photo opened the first time.

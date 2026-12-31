@@ -157,7 +157,7 @@ class ExportDialog(QDialog):
         for widget in (self.preview_button, self.method, self.scale, self.buttons.button(QDialogButtonBox.StandardButton.Save)):
             widget.setEnabled(False)
         def work():
-            source, _ = engine.load_image(self.source_path, preview_limit=None)
+            source, _ = engine.load_image(self.source_path, preview_limit=None, edits=edits)
             if self.preview_cancel.is_set():
                 raise InterruptedError(tr('预览已取消'))
             # 1.4.0: render only the central patch of the finished frame, not the whole photograph.

@@ -33,6 +33,7 @@ import time
 import zlib
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from .photo_cache import SharedReads
 
 import numpy as np
 
@@ -66,13 +67,21 @@ def limit_mb():
     return max(0, value)
 
 
-def stamp(path):
+def stamp(path, mode='auto'):
     """``(key, resolved path)`` of a photo as it is on disk now; changes when the file does."""
     from . import __version__
     from .i18n import language
     resolved = Path(path).resolve()
     status = resolved.stat()
     text = f'{os.path.normcase(str(resolved))}|{status.st_size}|{status.st_mtime_ns}|{FORMAT}|{__version__}|{language()}'
+    if resolved.suffix.lower() in ('.arw', '.nef'):
+        from . import raw_snapshot
+        enabled = os.name == 'nt' and os.getenv('LUMEN_RAW23', '1') != '0'
+        available = enabled and (raw_snapshot.FOLDER / 'lumen_raw23.dll').is_file()
+        # Auto only persists successful sensor reads, so reuse those entries
+        # after opening a project with a recorded RAW source (and vice versa).
+        stored_mode = 'auto' if mode == 'sensor' else mode
+        text += f'|{stored_mode}|raw23={available}'
     return hashlib.sha1(text.encode('utf-8')).hexdigest(), str(resolved)
 
 
@@ -123,6 +132,7 @@ class PreviewCache:
         self.memory_items = MEMORY_ITEMS
         self._memory = collections.OrderedDict()
         self._inflight = {}
+        self._view_reads = SharedReads()
         self._writer = ThreadPoolExecutor(1, thread_name_prefix='preview-cache-write')
         self._prefetch = ThreadPoolExecutor(1, thread_name_prefix='preview-prefetch')
         self._pending = 0
@@ -229,6 +239,10 @@ class PreviewCache:
 
     def clear(self):
         """Empty the cache (memory and disk)."""
+        from . import previews, white_balance
+        previews._jpegs.clear()
+        white_balance._metadata.clear()
+        self._view_reads.clear()
         with self._lock:
             self._memory.clear()
             removed = self.trim(-1)
@@ -279,10 +293,10 @@ class PreviewCache:
             while len(self._memory) > self.memory_items:
                 self._memory.popitem(last=False)
 
-    def cached(self, path):
+    def cached(self, path, mode='auto'):
         """The decoded preview of ``path`` from memory or disk, or None.  ``(rgb, info)`` are copies."""
         try:
-            key, _ = stamp(path)
+            key, _ = stamp(path, mode)
         except OSError:
             return None
         with self._lock:
@@ -305,42 +319,48 @@ class PreviewCache:
         rgb, info = found
         return rgb.copy(), copy.deepcopy(info)
 
-    def load(self, path):
+    def load(self, path, edits=None):
         """``engine.load_image(path)`` through the cache: ``(rgb, info)``.  A cache that cannot be
         read or written (permissions, a full disk) never keeps a photo from opening."""
         from . import engine
+        mode = engine.decode_mode(path, edits)
         if not self.enabled:
-            return engine.load_image(path)
+            return engine.load_image(path, edits=edits)
         try:
-            found = self.cached(path)
-            key, _ = stamp(path)
+            found = self.cached(path, mode)
+            key, _ = stamp(path, mode)
         except Exception:
             log.warning('preview cache unavailable', exc_info=True)
-            return engine.load_image(path)
+            return engine.load_image(path, edits=edits)
         if found is not None:
             self.hits += 1
             return found[0], engine.located(found[1], path)       # 2.1.2: the sidecar's position, now
+        # An in-progress auto decode could still fall back to an embedded JPEG.
+        request = (key, mode)
         with self._lock:
-            future = self._inflight.get(key)
+            future = self._inflight.get(request)
             owner = future is None
             if owner:
-                future = self._inflight[key] = Future()
+                future = self._inflight[request] = Future()
         if not owner:
             rgb, info = future.result()
             return rgb.copy(), engine.located(copy.deepcopy(info), path)
         try:
             self.misses += 1
-            rgb, info = engine._load_image(path)
+            rgb, info = engine._load_image(path, mode=mode)
             rgb = np.ascontiguousarray(quantize(rgb))
-            self._remember(key, (rgb, info))
-            self._later(self._write, key, 'd', pack(rgb, info))
+            # A failed sensor decode (driver, missing DLL, transient IO) may
+            # recover. Do not turn that fallback into a persistent decision.
+            if mode != 'auto' or not info.get('embedded'):
+                self._remember(key, (rgb, info))
+                self._later(self._write, key, 'd', pack(rgb, info))
             future.set_result((rgb, info))
         except BaseException as exc:
             future.set_exception(exc)
             raise
         finally:
             with self._lock:
-                self._inflight.pop(key, None)
+                self._inflight.pop(request, None)
         return rgb.copy(), engine.located(copy.deepcopy(info), path)
 
     def prefetch(self, paths):
@@ -354,7 +374,7 @@ class PreviewCache:
             try:
                 key, _ = stamp(path)
                 with self._lock:
-                    if key in self._memory or key in self._inflight:
+                    if key in self._memory or (key, 'auto') in self._inflight:
                         return
                 if self._file(key, 'd').is_file():
                     self.cached(path)       # warm memory
@@ -371,10 +391,18 @@ class PreviewCache:
         """``previews.camera_view`` of ``path`` as uint8 RGB, through the cache."""
         from . import previews
         long_edge = long_edge or previews.VIEW_EDGE
-        quick = Path(path).suffix.lower() in previews.QUICK
-        if not self.enabled or quick or long_edge != previews.VIEW_EDGE:
-            return previews.camera_view(path, long_edge)
         key, _ = stamp(path)
+        def read():
+            quick = Path(path).suffix.lower() in previews.QUICK
+            if not self.enabled or quick or long_edge != previews.VIEW_EDGE:
+                return previews.camera_view(path, long_edge)
+            return self._camera_view(path, long_edge, key)
+
+        # Only concurrent readers share an array. Each caller owns its pixels.
+        return self._view_reads.get((key, long_edge), read).copy()
+
+    def _camera_view(self, path, long_edge, key):
+        from . import previews
         try:
             data = self._read(key, 'v')
         except Exception:
@@ -438,5 +466,5 @@ def default():
         return _default
 
 
-def load(path):
-    return default().load(path)
+def load(path, edits=None):
+    return default().load(path, edits)

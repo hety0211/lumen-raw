@@ -289,9 +289,11 @@ class WindowContext(commands.Context):
         shown = self._gui(run)
         if shown is not None:
             return shown
-        if path not in self._sources:
-            self._sources = {path: self.window.previews.load(path)}     # 2.0.0: the preview cache
-        return self._sources[path]
+        edits = self.edits(path) if self.initialized(path) else None
+        key = path, engine.decode_mode(path, edits)
+        if key not in self._sources:
+            self._sources = {key: self.window.previews.load(path, edits)}
+        return self._sources[key]
 
     def save_project(self, path, target):
         def run():
@@ -340,11 +342,11 @@ class WindowContext(commands.Context):
             w = self.window
             if path == w.source_path and w.source is not None:
                 if w.detail_source is None:
-                    w.detail_source = viewport.DetailSource(w.source_path)
+                    w.detail_source = viewport.DetailSource(w.source_path, w.edits)
                 return w.detail_source
             return None
         holder = self._gui(run)
-        return holder.level(0) if holder is not None else engine.load_image(path, None)[0]
+        return holder.level(0) if holder is not None else engine.load_image(path, None, edits=self.edits(path) if self.initialized(path) else None)[0]
 
 
 class Server(QObject):

@@ -722,6 +722,9 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.history_timer.stop()
         self.generation += 1
         self.statusBar().showMessage(tr('正在解码原片…'))
+        saved = explicit_project or bool(document and document['initialized'])
+        decode_edits = copy.deepcopy(edits) if saved else None
+
         def loaded(result):
             nonlocal edits, snapshots
             if document is not None and not explicit_project:
@@ -740,6 +743,12 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
                     for state in document['history'].items:
                         state['white_balance'] = copy.deepcopy(edits['white_balance'])
                         state['develop'] = copy.deepcopy(edits['develop'])
+            engine.bind_source(self.info, edits, *(s['edits'] for s in snapshots))
+            if document:
+                engine.bind_source(self.info, document['saved_edits'],
+                                   *(s['edits'] for s in document['saved_snapshots']))
+                if 'history' in document:
+                    engine.bind_source(self.info, *document['history'].items)
             # 1.5.1: solve the lens profile for this photo in every state it may return to.
             self.init_lens_states([edits] + (self.lens_states_for_document(document) if document else []),
                                   not explicit_project and (not document or not document['initialized']))
@@ -763,6 +772,8 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.wb_button.setChecked(False)
             self.canvas.fit()
             self.file_label.setText(f'{self.info["name"]}   ·   {self.info["width"]} × {self.info["height"]}   ·   {self.info["format"]}')
+            if self.info.get('raw_decoder'):
+                self.file_label.setText(self.file_label.text() + ' · ' + self.info['raw_decoder'])
             self.file_label.setToolTip(self.info['note'])
             if document is None:
                 self.add_documents([self.source_path])
@@ -782,7 +793,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.refresh()
             self.error(tr('无法打开文件：\n') + text)
         # 2.0.0: through the preview cache (a photo opened before decodes in about 40 ms).
-        self.job(lambda: self.previews.load(path), loaded, failed)
+        self.job(lambda: self.previews.load(path, decode_edits), loaded, failed)
 
     def reset_empty_controls(self):
         """Discard only the empty-window sandbox. The incoming document is loaded afterwards."""
@@ -1206,6 +1217,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
             self.edits = model.recipe()
             self.edits['white_balance'] = copy.deepcopy(self.info.get('white_balance', self.edits['white_balance']))
             self.edits['develop'] = copy.deepcopy(self.info.get('develop',self.edits['develop']))
+            engine.bind_source(self.info, self.edits)
             self.init_lens_states([self.edits], True)
             self.clear_clone_source()
             self.clear_preset_selection()
@@ -1263,6 +1275,10 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.develop_combo.setCurrentIndex(0 if self.edits['develop']['mode']=='camera' else 1)
         self.develop_combo.blockSignals(False)
         self.develop_hint.setText(tr(self.edits['develop']['source']))  # stored in the recipe as source text
+        upgrade = bool(self.info.get('can_upgrade_raw'))
+        self.raw_copy_button.setVisible(upgrade)
+        if upgrade:
+            self.develop_hint.setText(self.info['note'])
         self.refresh_process()
         self.update_library_status()
         self.refresh_retouch()
@@ -1275,6 +1291,71 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         self.compare.setEnabled(self.source is not None)
         self.refreshing = False
         self.update_display()
+
+    def save_raw_copy(self):
+        """Compare a sensor development with the saved JPEG workflow, without switching documents."""
+        if not self.info.get('can_upgrade_raw') or not self.work.begin(A.EXPORTING):
+            return
+        from PySide6.QtGui import QPixmap
+        source, path = self.source, self.source_path
+        old = copy.deepcopy(self.edits)
+        snapshots = copy.deepcopy(self.snapshots)
+        self.raw_copy_button.setEnabled(False)
+        self.statusBar().showMessage(tr('正在解码原片…'))
+
+        def prepare():
+            raw, info = self.previews.load(path, {'decode_source': 'sensor'})
+            new, converted = model.sensor_copy(old, snapshots, info)
+            cpu = engine.Backend('cpu')
+            return (engine.resize_limit(engine.process(source, old, cpu), 390),
+                    engine.resize_limit(engine.process(raw, new, cpu), 390), new, converted)
+
+        def finish():
+            self.work.end(A.EXPORTING)
+            self.raw_copy_button.setEnabled(True)
+            self.statusBar().clearMessage()
+
+        def fail(text):
+            finish()
+            self.error(text)
+
+        def ready(result):
+            finish()
+            before, after, new, converted = result
+            dialog = QDialog(self)
+            dialog.setWindowTitle(tr('对比并另存 RAW 工程…'))
+            layout = QVBoxLayout(dialog)
+            row = QHBoxLayout()
+            for caption, rgb in ((tr('内嵌 JPEG'), before), ('RAW', after)):
+                column = QVBoxLayout()
+                label = QLabel()
+                label.setPixmap(QPixmap.fromImage(qimage(rgb)))
+                column.addWidget(QLabel(caption))
+                column.addWidget(label, alignment=Qt.AlignmentFlag.AlignCenter)
+                row.addLayout(column)
+            layout.addLayout(row)
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            layout.addWidget(buttons)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            suggested = Path(path).with_name(Path(path).stem + '-RAW.lumen')
+            target, _ = QFileDialog.getSaveFileName(self, tr('保存无损编辑工程'), str(suggested),
+                                                    tr('Lumen 工程 (*.lumen)'))
+            if not target:
+                return
+            if Path(target).suffix.lower() != '.lumen':
+                target += '.lumen'
+            if Path(target).exists():
+                return self.error(tr('请选择不同的文件名，以保留原片。'))
+            try:
+                model.save_project(target, path, new, converted)
+                self.statusBar().showMessage(tr('工程已保存 · 原片未修改') + ' · ' + target)
+            except Exception as exc:
+                self.error(str(exc))
+
+        self.job(prepare, ready, fail)
 
     def save(self):
         if self.source is None or self.loading or self.removal_busy():
@@ -1358,7 +1439,7 @@ class MainWindow(WorkStateAccess, WorkflowMixin, AgentMixin, UpdateMixin, Natura
         use_cuda = self.backend_combo.currentIndex() == 0
         def work():
             self.export_progress.emit(2, tr('正在全尺寸解码…'))
-            source, _ = engine.load_image(source_path, preview_limit=None)
+            source, _ = engine.load_image(source_path, preview_limit=None, edits=edits)
             if self.export_cancel.is_set():
                 raise InterruptedError(tr('已取消导出'))
             self.export_progress.emit(15, tr('正在应用调色、修复与蒙版…'))

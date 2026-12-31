@@ -210,8 +210,10 @@ class DetailSource:
     replaces the whole object when another photograph opens.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, edits=None):
         self.path = path
+        self.input_edits = {k: edits[k] for k in ('decode_source', 'white_balance', 'develop')
+                            if edits and k in edits}
         self.full = None
         self.levels = {}
         self.contexts = {}
@@ -222,7 +224,7 @@ class DetailSource:
         with self.lock:
             if self.full is None:
                 started = time.perf_counter()
-                self.full = engine.load_image(self.path, None)[0]
+                self.full = engine.load_image(self.path, None, edits=self.input_edits)[0]
                 log.info('decoded %s at %d × %d in %.0f ms', self.path, self.full.shape[1], self.full.shape[0],
                          (time.perf_counter() - started) * 1000)
             image = self.full

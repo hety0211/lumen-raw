@@ -99,16 +99,11 @@ class Session(commands.Context):
                 except Exception:
                     log.warning('ignored project %s', sibling, exc_info=True)
         self.add([path])
-        document = self.documents[path]
+        document = self._load(path, edits, explicit, project)
         if project:
             document['project'] = project
-        self._load(path)
-        if project and (explicit or not document['restored']):
-            document.update(edits=edits, project=project, initialized=True, restored=False)
-            self._prepare(path, edits, new=False)
-            document['history'] = model.History(edits)
-            if explicit and self.keep:
-                working.save(path, edits)       # the project just opened is the state to continue from
+        if explicit and self.keep:
+            working.save(path, edits)       # the project just opened is the state to continue from
         self._current = path
         return path
 
@@ -128,18 +123,20 @@ class Session(commands.Context):
         if self.keep:
             working.save(path, self.documents[path]['edits'])
 
-    def _load(self, path):
+    def _load(self, path, edits=None, explicit=False, project=''):
         document = self.documents[path]
-        if document['source'] is None:
-            source, info = preview_cache.load(path)      # 2.0.0: shared with the editor
+        if document['source'] is None or explicit:
+            # Choose the recipe before decoding. An explicit project can switch
+            # the same photo between an embedded and a sensor-based version.
+            kept = None
+            if self.keep and not explicit and not document['initialized']:
+                kept = working.load(path, newer_than=project or document['project'] or None)
+            selected = kept or edits or (document['edits'] if document['initialized'] else None)
+            source, info = preview_cache.load(path, selected)
             document.update(source=source, info=info)
-            if self.keep and not document['initialized']:
-                # 2.3.1: edits an agent applied in an earlier session (or in the editor window),
-                # unless a project saved next to the photo since is newer.
-                kept = working.load(path, newer_than=document['project'] or None)
-                if kept is not None:
-                    document.update(edits=kept, initialized=True, restored=True)
-                    self._prepare(path, kept, new=False)
+            if selected is not None:
+                document.update(edits=selected, initialized=True, restored=kept is not None, history=None)
+                self._prepare(path, selected, new=False)
             if not document['initialized']:
                 edits = document['edits']
                 edits['white_balance'] = copy.deepcopy(info.get('white_balance', edits['white_balance']))
@@ -152,6 +149,7 @@ class Session(commands.Context):
 
     def _prepare(self, path, edits, new):
         from .lens_panel import auto_enable
+        engine.bind_source(self.documents[path]['info'], edits)
         match = self.documents[path]['info'].get('lens_match')
         if new and auto_enable() and lens.auto_enables(match):
             edits.setdefault('lens', lens.defaults())['enabled'] = True
@@ -176,6 +174,7 @@ class Session(commands.Context):
             for key in ('white_balance', 'develop'):
                 edits[key] = copy.deepcopy(document['edits'][key])
             edits['lens'] = lens.prepare(edits.get('lens'), document['info'].get('lens_match'))[0]
+        engine.bind_source(document['info'], edits)
         document['edits'] = edits
         document['history'].push(edits)
         self._keep(path)

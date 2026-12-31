@@ -195,10 +195,16 @@ class Pane(QWidget):
         path = self.row['path']
         full = self.cull.loader.image(path, True) if self.zoomed else None
         image = full if full is not None else self.cull.loader.image(path)
-        if image is None:
-            painter.setPen(QColor('#8a8780'))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr('正在读取…'))
-            return
+        placeholder = image is None
+        if placeholder:
+            # Only paint an already decoded thumbnail: queuing another read
+            # here would compete with the visible photo.
+            thumbs = getattr(self.cull.window, 'thumb_images', None)
+            image = thumbs.images.get(path) if thumbs is not None else None
+            if image is None or image.isNull():
+                painter.setPen(QColor('#8a8780'))
+                painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr('正在读取…'))
+                return
         area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
         if self.zoomed:
             # 100 % of the full-size photo (the view, enlarged, until it arrives).
@@ -217,6 +223,15 @@ class Pane(QWidget):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawImage(target, image)
         self.target = target
+        if placeholder:
+            painter.setPen(QColor('#ffffff'))
+            painter.setBrush(QColor(0, 0, 0, 175))
+            text = tr('正在读取…')
+            rect = painter.fontMetrics().boundingRect(text).adjusted(-10, -5, 10, 5)
+            rect.moveTopLeft(self.rect().topLeft() + QPointF(16, 16).toPoint())
+            painter.drawRoundedRect(rect, 4, 4)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+            return
         if self.cull.show_faces and self.row.get('face_data'):
             try:
                 boxes = json.loads(self.row['face_data'])
@@ -419,6 +434,7 @@ class CullWindow(QWidget):
 
     def thumbnail_arrived(self, path):
         self.strip_model.changed(path)
+        self.view_loaded(path)
 
     def view_loaded(self, path):
         for pane in (self.left, self.right):
