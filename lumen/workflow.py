@@ -1,4 +1,7 @@
 """Browseable menus, watermark preferences and exclusive AI task scheduling."""
+import os
+from pathlib import Path
+from PySide6.QtCore import QProcess
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication,QDialog,QMessageBox
 from . import i18n, host, theme
@@ -9,10 +12,56 @@ from .i18n import tr
 
 
 class WorkflowMixin:
+    def generate_image(self, generator, action):
+        if not action.isEnabled() or not self.work.can_start(A.LOADING):
+            return
+        script = Path(generator)
+        if not script.is_absolute() or not script.is_file():
+            self.statusBar().showMessage(tr('生成图像失败。'))
+            return
+        process = getattr(self, '_generator_process', None)
+        if process is None:
+            process = self._generator_process = QProcess(self)
+            process.setStandardErrorFile(QProcess.nullDevice())
+
+            def finish(code, status):
+                action.setEnabled(True)
+                data = bytes(process.readAllStandardOutput()).strip()
+                if code == 0 and status == QProcess.ExitStatus.NormalExit:
+                    if not data:
+                        return
+                    try:
+                        path = Path(data.decode('utf-8'))
+                        if (path.is_absolute() and path.is_file()
+                                and path.resolve().parent == Path(process.workingDirectory())
+                                and path.suffix.lower() in {'.png', '.jpg', '.jpeg'}):
+                            self.import_paths([str(path)])
+                            return
+                    except (ValueError, OSError):
+                        pass
+                self.statusBar().showMessage(tr('生成图像失败。'))
+
+            def failed(error):
+                if error == QProcess.ProcessError.FailedToStart:
+                    finish(-1, None)
+
+            process.errorOccurred.connect(failed)
+            process.finished.connect(finish)
+        if process.state() != QProcess.ProcessState.NotRunning:
+            return
+        process.setWorkingDirectory(str(script.resolve().parent))
+        action.setEnabled(False)
+        process.start('python' if os.name == 'nt' else 'python3',
+                      ['-I', '-X', 'utf8', str(script)])
+
     def build_menus(self):
         menu=self.menuBar()
         file=menu.addMenu(tr('文件'));file.addAction(tr('导入照片…'),self.open_file)
         file.addAction(tr('导入文件夹到图库…')+'\t'+host.keys('Ctrl+Shift+I'),self.import_folder_dialog)
+        generator = os.environ.get('LUMEN_IMAGE_GENERATOR')
+        if generator:
+            action = file.addAction(tr('生成图像…'))
+            action.triggered.connect(lambda: self.generate_image(generator, action))
         self.menu_save=file.addAction(tr('保存当前工程'),self.save)
         self.menu_album=file.addAction(tr('保存选片集'),self.save_album)
         self.menu_export=file.addAction(tr('导出成片…'),self.export)
