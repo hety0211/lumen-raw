@@ -462,7 +462,7 @@ py -3.12 -m venv .venv
 
 如果已经下载了资源包，可执行 `fetch_assets.py --archive 资源包路径`；`--verify-only` 只做本地校验。之后也可以用 `run-source.cmd` 启动。`requirements-gpu.txt` 提供实验性的 NVIDIA CUDA 源码环境，尚未在 NVIDIA 显卡上验证。环境变量 `LUMEN_LANGUAGE`（如 `en`、`ja`）可临时指定界面语言。
 
-**macOS**（Apple 芯片，Python 3.12，可来自 python.org、Homebrew 或 uv）：
+**macOS**（Apple 芯片或 Intel，Python 3.12，可来自 python.org、Homebrew 或 uv）：
 
 ```bash
 git clone https://github.com/hety0211/lumen-raw.git
@@ -470,7 +470,7 @@ cd lumen-raw
 ./run-source.command
 ```
 
-首次运行会创建 `.venv-macos`，安装 `requirements-macos.txt`，并恢复资源和 Perl 版 ExifTool。Python 不在 `PATH` 时，可设置 `LUMEN_PYTHON=/path/to/python3.12`。
+首次运行会创建 `.venv-macos`，安装 `requirements-macos.txt`（Intel Mac 使用 `requirements-macos-x86_64.txt`），并恢复资源和 Perl 版 ExifTool。Python 不在 `PATH` 时，可设置 `LUMEN_PYTHON=/path/to/python3.12`。
 
 **Linux**（x86_64，Python 3.12；有 NVIDIA 显卡且驱动支持 CUDA 13 时自动启用 GPU）：
 

@@ -457,7 +457,7 @@ For GPU acceleration, switch ONNX Runtime to the Windows ML build (DirectML incl
 
 `fetch_assets.py --archive <zip>` installs from an already downloaded asset ZIP; `--verify-only` only checks local files. `run-source.cmd` starts the app afterwards. `requirements-gpu.txt` is an experimental NVIDIA CUDA source setup that has not been validated on NVIDIA hardware. The environment variable `LUMEN_LANGUAGE` (for example `en` or `ja`) overrides the interface language for one run.
 
-**macOS** (Apple silicon, Python 3.12 from python.org, Homebrew or uv):
+**macOS** (Apple silicon or Intel, Python 3.12 from python.org, Homebrew or uv):
 
 ```bash
 git clone https://github.com/hety0211/lumen-raw.git
@@ -465,7 +465,7 @@ cd lumen-raw
 ./run-source.command
 ```
 
-The first run creates `.venv-macos`, installs `requirements-macos.txt`, and restores the assets and the Perl ExifTool. Set `LUMEN_PYTHON=/path/to/python3.12` if Python 3.12 is not on `PATH`.
+The first run creates `.venv-macos`, installs `requirements-macos.txt` (`requirements-macos-x86_64.txt` on Intel Macs), and restores the assets and the Perl ExifTool. Set `LUMEN_PYTHON=/path/to/python3.12` if Python 3.12 is not on `PATH`.
 
 **Linux** (x86_64, Python 3.12; an NVIDIA GPU with a CUDA 13 driver is used when present):
 

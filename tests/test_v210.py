@@ -728,4 +728,5 @@ def test_source_launchers_install_again_when_the_requirements_change():
     cmd = (root / 'run-source.cmd').read_bytes().decode('ascii')
     command = (root / 'run-source.command').read_text(encoding='utf-8')
     assert 'onnxruntime, av"' in cmd and 'lumen-requirements.txt' in cmd and '\r\n' in cmd
-    assert 'Metal, av"' in command and 'cmp -s requirements-macos.txt .venv-macos/lumen-requirements.txt' in command
+    assert 'Metal, av"' in command and 'cmp -s "$REQUIREMENTS" .venv-macos/lumen-requirements.txt' in command
+    assert 'requirements-macos-x86_64.txt' in command
